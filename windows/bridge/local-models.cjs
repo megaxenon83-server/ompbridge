@@ -14,15 +14,98 @@ const MANAGED_CONFIG = 'C:\\Opencode\\Nimay AI control center\\ornith-1.5-9b-syc
 const residenceFile = process.env.OMP_GPU_STATE_FILE || path.join(os.homedir(), '.omp', 'agent', 'desktop-gpu.json');
 const pipeKey = createHash('sha256').update(residenceFile.toLowerCase()).digest('hex').slice(0, 16);
 
-function acquireGpu() {
+const leaseFile = path.join(path.dirname(residenceFile), 'gpu-lease.json');
+
+function writeLease(info) {
+  try {
+    fs.mkdirSync(path.dirname(leaseFile), { recursive: true });
+    fs.writeFileSync(leaseFile, JSON.stringify(info), { mode: 0o600 });
+  } catch {}
+}
+
+function clearLease() {
+  try { fs.rmSync(leaseFile, { force: true }); } catch {}
+}
+
+function gpuLeaseInfo() {
+  try { return JSON.parse(fs.readFileSync(leaseFile, 'utf8')); } catch { return null; }
+}
+
+function leaseIsStale(info) {
+  if (!info) return true;
+  const age = Date.now() - Number(info.heartbeatAt || 0);
+  if (age > 30000) return true;
+  try { process.kill(Number(info.pid), 0); return false; } catch { return true; }
+}
+
+function acquireGpu(meta = {}) {
   return new Promise((resolve, reject) => {
     const server = net.createServer(socket => socket.destroy());
     server.once('error', error => reject(error.code === 'EADDRINUSE'
-      ? Object.assign(new Error('Vent til den andre lokale modellkjøringen er ferdig.'), { code: 'GPU_BUSY' })
+      ? Object.assign(new Error('Vent til den andre lokale modellkjøringen er ferdig.'), { code: 'GPU_BUSY', lease: gpuLeaseInfo() })
       : error));
     const name = process.platform === 'win32' ? '\\\\.\\pipe\\omp-gpu-' + pipeKey : { host: '127.0.0.1', port: 27780 };
-    server.listen(name, () => { server.unref(); resolve(() => server.close()); });
+    server.listen(name, () => {
+      server.unref();
+      const lease = { pid: process.pid, startedAt: Date.now(), heartbeatAt: Date.now(), ...meta };
+      writeLease(lease);
+      const heartbeat = setInterval(() => {
+        lease.heartbeatAt = Date.now();
+        writeLease(lease);
+      }, 5000);
+      if (heartbeat.unref) heartbeat.unref();
+      resolve(() => { clearInterval(heartbeat); clearLease(); server.close(); });
+    });
   });
+}
+
+/** Cancel a hung in-flight request on a managed server (llama.cpp / strata expose /v1/cancel). */
+async function cancelManaged(server) {
+  const base = String(server?.baseUrl || server?.healthUrl || '').replace(/\/v1\/?$/, '');
+  if (!base) return false;
+  try {
+    const resp = await fetch(base + '/v1/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(5000),
+    });
+    return resp.ok;
+  } catch { return false; }
+}
+
+/** Force-free the GPU: cancel any hung request, unload the model, drop the lease. */
+async function forceReleaseGpu() {
+  const lease = gpuLeaseInfo();
+  let cancelled = false;
+  for (const server of loadManagedServers()) {
+    if (await cancelManaged(server)) cancelled = true;
+    try { await unloadManagedModel(server); } catch {}
+  }
+  clearLease();
+  return { cancelled, lease };
+}
+
+/** Watchdog: a request that has been "in flight" with no progress for over a minute is hung. */
+function startGpuWatchdog(log = () => {}) {
+  const timer = setInterval(async () => {
+    for (const server of loadManagedServers()) {
+      const base = String(server?.baseUrl || server?.healthUrl || '').replace(/\/v1\/?$/, '');
+      if (!base) continue;
+      try {
+        const status = await (await fetch(base + '/v1/status', { signal: AbortSignal.timeout(3000) })).json();
+        const inFlight = Number(status?.activity?.in_flight || 0);
+        const last = Number(status?.activity?.last_request_at || 0);
+        const idleFor = last ? Date.now() / 1000 - last : 0;
+        if (inFlight > 0 && idleFor > 60) {
+          log('warn', `Hengende forespørsel på ${server.id || server.provider}: ${Math.round(idleFor)} s uten fremdrift — avbryter.`);
+          await cancelManaged(server);
+        }
+      } catch {}
+    }
+  }, 30000);
+  if (timer.unref) timer.unref();
+  return timer;
 }
 
 function readResident() {
@@ -614,4 +697,4 @@ async function managedStatus() {
   return out;
 }
 module.exports = { discoverLocal, inspect, matchLocal, swapMemory, managedForModel, isManagedModel, switchManaged, ensureManaged, managedStatus, loadManagedServers, stopManagedServer, listServers, serverStatus, unloadManagedModel, ensureDefaultServers, startManagedServer,
-  acquireGpu, readResident, saveResident, cancelActive, strataOrigin };
+  acquireGpu, readResident, saveResident, cancelActive, strataOrigin, gpuLeaseInfo, forceReleaseGpu, startGpuWatchdog, cancelManaged };

@@ -963,6 +963,7 @@ private fun DiffBlock(text: String, theme: ThemeSpec) {
 @Composable
 private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
     val theme = vm.theme
+    val working = vm.busy || vm.modelSwitchText.isNotBlank()
     var composerFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Ui.ContentMax).fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
@@ -974,6 +975,15 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(vm.error, color = Color(0xFFE5534B), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (vm.error.contains("lokal modell jobber", ignoreCase = true)) {
+                        Text(
+                            t("Frigjør", "Release"),
+                            color = Color(0xFFE5534B),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { vm.releaseGpu() }.padding(horizontal = 8.dp),
+                        )
+                    }
                     IconButton(onClick = { vm.clearError() }, modifier = Modifier.size(22.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = null, tint = Color(0xFFE5534B), modifier = Modifier.size(14.dp))
                     }
@@ -1054,16 +1064,16 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                         }
                         Spacer(Modifier.weight(1f))
                         Surface(
-                            onClick = { if (vm.busy) vm.stop() else vm.send(vm.draft) },
+                            onClick = { if (working) vm.stop() else vm.send(vm.draft) },
                             shape = CircleShape,
-                            color = if (vm.busy) theme.raised else theme.brand,
+                            color = if (working) theme.raised else theme.brand,
                             modifier = Modifier.size(30.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    if (vm.busy) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
-                                    contentDescription = if (vm.busy) t("Stopp", "Stop") else t("Send", "Send"),
-                                    tint = if (vm.busy) theme.ink else theme.background,
+                                    if (working) Icons.Filled.Stop else Icons.Filled.ArrowUpward,
+                                    contentDescription = if (working) t("Stopp", "Stop") else t("Send", "Send"),
+                                    tint = if (working) theme.ink else theme.background,
                                     modifier = Modifier.size(16.dp),
                                 )
                             }

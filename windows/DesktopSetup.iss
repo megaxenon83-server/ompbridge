@@ -1,5 +1,5 @@
 #ifndef DesktopVersion
-  #define DesktopVersion "0.9.22"
+  #define DesktopVersion "0.9.23"
 #endif
 #ifndef DesktopPayload
   #define DesktopPayload "..\desktop-native\app\build\compose\binaries\main\app\OMP Desktop"

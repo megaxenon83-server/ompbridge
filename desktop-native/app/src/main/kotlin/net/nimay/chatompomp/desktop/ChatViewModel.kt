@@ -240,6 +240,16 @@ class ChatViewModel {
         }
     }
 
+    /** Free a GPU lease that a hung or foreign local run left behind. */
+    fun releaseGpu() {
+        scope.launch {
+            runCatching {
+                bridge.post("/api/local/gpu/release")
+                error = "GPU frigjort. Du kan bytte modell nå."
+            }.onFailure { error = it.message ?: "Kunne ikke frigjøre GPU-en." }
+        }
+    }
+
     fun clearError() { error = "" }
 
     fun retry() {

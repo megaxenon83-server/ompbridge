@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.10.9";
+const VERSION = "2.11.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1899,7 +1899,7 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
     }
     if (!next && !selection) return;
     while (!lease) {
-      try { lease = await localModels.acquireGpu(); break; }
+      try { lease = await localModels.acquireGpu({ model: next?.name || next?.id || "", session: runtime.sessionFile || "", cwd: runtime.cwd || "" }); break; }
       catch (error) {
         if (error.code !== 'GPU_BUSY') throw error;
         // A cloud inference does not need to take the GPU away from a local turn.
@@ -1907,7 +1907,12 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
           if (selection) { progress("cloud", model); memorySwitched = false; }
           return;
         }
-        if (selection) throw new Error("En lokal modell jobber allerede. Vent til den er ferdig, eller velg en skymodell.");
+        if (selection) {
+          const lease = error.lease || localModels.gpuLeaseInfo?.();
+          const who = lease?.model ? `${lease.model}` : "en lokal modell";
+          const mins = lease?.startedAt ? Math.max(1, Math.round((Date.now() - Number(lease.startedAt)) / 60000)) : 0;
+          throw new Error(`En lokal modell jobber allerede (${who}${mins ? ", " + mins + " min" : ""}). Vent til den er ferdig, velg en skymodell, eller frigjør GPU-en i modellvalget.`);
+        }
       }
       if (!preparation.queued) {
         preparation.queued = true;
@@ -4589,6 +4594,18 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 200, { ok: false, error: String(error?.message || error), models: [] });
         }
+      }      case "GET /api/local/gpu": {
+        const lease = localModels.gpuLeaseInfo?.() || null;
+        const stale = lease ? Date.now() - Number(lease.heartbeatAt || 0) > 30000 : false;
+        return json(res, 200, { ok: true, lease, stale, resident: localModels.readResident() || null });
+      }
+      case "POST /api/local/gpu/release": {
+        try {
+          const result = await localModels.forceReleaseGpu();
+          return json(res, 200, { ok: true, ...result });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
       }      case "GET /api/models/installed": {
         const models = [];
         try {
@@ -6217,7 +6234,8 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   const hosts = lanAddresses();
   // Seed the model-server registry once, so local models can be started and
   // switched without the user hand-writing managed-servers.json.
-  try { localModels.ensureDefaultServers(); } catch (error) { log("warn", "server registry: " + error.message); }
+  try { localModels.ensureDefaultServers()
+  localModels.startGpuWatchdog?.((level, message) => log(level, message)); } catch (error) { log("warn", "server registry: " + error.message); }
   // PID file so the installer can stop exactly this bridge on upgrade/uninstall
   // (paths may be short 8.3 forms, which makes command-line matching unreliable).
   try {
