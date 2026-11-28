@@ -52,6 +52,9 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
     var jobText by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var adviceQuery by remember { mutableStateOf("") }
+    var adviceReply by remember { mutableStateOf("") }
+    var adviceItems by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
     fun searchModels() {
         if (query.isBlank()) return
         scope.launch {
@@ -194,6 +197,66 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                         Surface(onClick = { searchModels() }, shape = RoundedCornerShape(8.dp), color = theme.raised) {
                             Text(t("Søk", "Search"), color = theme.ink, fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
+                                .background(theme.background).padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (adviceQuery.isBlank()) {
+                                Text(t("Spør rådgiveren: «noe godt på koding»", "Ask the advisor: \"good at coding\""), color = theme.muted, fontSize = 12.sp)
+                            }
+                            BasicTextField(
+                                value = adviceQuery,
+                                onValueChange = { adviceQuery = it },
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = theme.ink),
+                                cursorBrush = SolidColor(theme.brand),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(onClick = {
+                            if (adviceQuery.isNotBlank()) {
+                                scope.launch {
+                                    runCatching {
+                                        val data = vm.bridge.post("/api/assistant", JSONObject().put("query", adviceQuery))
+                                        adviceReply = data.optString("reply")
+                                        val array = data.optJSONArray("suggestions")
+                                        val list = mutableListOf<Pair<String, Boolean>>()
+                                        if (array != null) for (i in 0 until array.length()) {
+                                            val item = array.optJSONObject(i) ?: continue
+                                            list += item.optString("name") to item.optBoolean("installable")
+                                        }
+                                        adviceItems = list
+                                    }.onFailure { adviceReply = it.message ?: "Rådgiveren feilet." }
+                                }
+                            }
+                        }, shape = RoundedCornerShape(8.dp), color = theme.brand) {
+                            Text(t("Spør", "Ask"), color = theme.background, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                    if (adviceReply.isNotBlank()) {
+                        Text(adviceReply, color = theme.muted, fontSize = 12.sp)
+                    }
+                    if (adviceItems.isNotEmpty()) {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 140.dp)) {
+                            items(adviceItems) { (name, installable) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, color = theme.ink, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Surface(onClick = {
+                                        pullName = name
+                                        if (installable) pull() else jobText = "Hugging Face: serveroppsett kommer."
+                                    }, shape = RoundedCornerShape(7.dp), color = theme.raised) {
+                                        Text(if (installable) t("Last ned", "Download") else t("Server", "Server"),
+                                            color = theme.muted, fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                     if (results.isNotEmpty()) {

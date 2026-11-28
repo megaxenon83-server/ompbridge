@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.12.0";
+const VERSION = "2.12.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4653,6 +4653,56 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 500, { ok: false, error: String(error?.message || error) });
         }
+      }      case "POST /api/assistant": {
+        const body = await readBody(req);
+        const query = String(body.query || "").trim();
+        if (!query) return json(res, 400, { error: "Skriv hva du trenger." });
+        const q = query.toLowerCase();
+        const wantsVision = /vision|bilde|image|multimodal/.test(q);
+        const wantsCoding = /kod|programmer|code|coding|utvikl/.test(q);
+        const wantsChat = /chat|samtale|prat/.test(q);
+        const wantsSmall = /liten|rask|lett|small|fast/.test(q);
+        let vramMb = 0;
+        try {
+          const gpu = machineResources?.gpu?.() || machineResources?.readGpu?.() || null;
+          vramMb = Number(gpu?.vramTotalMb || gpu?.totalMb || 0);
+        } catch {}
+        const results = [];
+        const pushUnique = (name, source, installable, tags) => {
+          if (!name || results.some(r => r.name === name)) return;
+          results.push({ name, source, installable, tags: tags || [] });
+        };
+        try {
+          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(8000) });
+          if (resp.ok) {
+            const html = await resp.text();
+            for (const m of html.matchAll(/href="\/library\/([a-z0-9._-]+)"/gi)) pushUnique(m[1], "ollama", true, []);
+          }
+        } catch {}
+        try {
+          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(query) +
+            "&limit=10&sort=downloads&direction=-1", { signal: AbortSignal.timeout(8000) });
+          if (resp.ok) {
+            const data = await resp.json();
+            for (const m of Array.isArray(data) ? data : []) pushUnique(m.id, "huggingface", false, Array.isArray(m.tags) ? m.tags : []);
+          }
+        } catch {}
+        const scored = results.map(r => {
+          let score = 0;
+          const text = (r.name + " " + r.tags.join(" ")).toLowerCase();
+          if (wantsCoding && /code|coder|coding/.test(text)) score += 3;
+          if (wantsChat && /chat|instruct/.test(text)) score += 2;
+          if (wantsVision && /vision|vl|image/.test(text)) score += 3;
+          if (wantsSmall && /(1b|1\.5b|3b|mini|small)/.test(text)) score += 2;
+          return { ...r, score };
+        }).sort((a, b2) => b2.score - a.score).slice(0, 3);
+        const kind = wantsVision ? "vision" : wantsCoding ? "koding" : wantsChat ? "chat" : "generelt bruk";
+        const reply = scored.length
+          ? `Til ${kind} fant jeg ${scored.length} kandidat${scored.length === 1 ? "" : "er"}` +
+            (vramMb ? ` (GPU: ${Math.round(vramMb / 1024)} GB VRAM).` : ".") +
+            " Ollama-treff kan lastes ned med ett klikk; Hugging Face-treff trenger serveroppsett."
+          : "Fant ingen treff. Prøv et mer konkret navn, f.eks. «qwen coder» eller «llama 3 8b».";
+        return json(res, 200, { ok: true, reply, suggestions: scored, vramMb });
       }      case "GET /api/models/search": {
         const q = new URL(req.url, "http://localhost").searchParams.get("q") || "";
         const query = q.trim();
