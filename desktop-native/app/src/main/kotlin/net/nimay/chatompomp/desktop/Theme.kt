@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 
 /**
  * One designed palette. Every colour in the app comes from here, which keeps the
@@ -114,6 +115,9 @@ val themes: List<ThemeSpec> = listOf(
 
 fun themeById(id: String): ThemeSpec = themes.firstOrNull { it.id == id } ?: themes.first()
 
+/** The active palette, so shared chrome (tool bars, cards) reads the same colours as the shell. */
+val LocalThemeSpec = androidx.compose.runtime.staticCompositionLocalOf<ThemeSpec> { themes.first() }
+
 @Composable
 fun ChatOmpTheme(spec: ThemeSpec, content: @Composable () -> Unit) {
     val colors = if (spec.dark) {
@@ -147,14 +151,26 @@ fun ChatOmpTheme(spec: ThemeSpec, content: @Composable () -> Unit) {
             onPrimaryContainer = spec.ink,
         )
     }
-    MaterialTheme(colorScheme = colors, typography = appTypography()) {
+    MaterialTheme(colorScheme = colors, typography = appTypography(), shapes = appShapes) {
         // MaterialTheme does not provide a content colour, and plain Text outside
         // a Surface would fall back to black. Every screen here is a plain Column,
         // so the ink colour has to come from the theme itself.
-        CompositionLocalProvider(LocalContentColor provides spec.ink, content = content)
+        CompositionLocalProvider(
+            LocalContentColor provides spec.ink,
+            LocalThemeSpec provides spec,
+            content = content,
+        )
     }
 }
 
+/** The shell's radius scale, so Material fields, buttons and cards sit in the same rhythm. */
+private val appShapes = androidx.compose.material3.Shapes(
+    extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(7.dp),
+    small = androidx.compose.foundation.shape.RoundedCornerShape(9.dp),
+    medium = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+    large = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+    extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+)
 /** Material defaults plus the bundled Inter family, so plain Text() also uses it. */
 @androidx.compose.runtime.Composable
 private fun appTypography(): androidx.compose.material3.Typography {

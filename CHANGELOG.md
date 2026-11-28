@@ -1,4 +1,9 @@
-## Bridge 2.10.5 / Desktop 0.9.18 / Android 1.0.26 — Bolk 3: leverandører og modeller i Android
+## Bridge 2.10.6 / Desktop 0.9.19 / Android 1.0.27 — Bolk 4: verktøyskjermene i samme tone
+
+- Desktop: felles verktøylinje uten egen bakgrunn og uten harde skiller — tilbakepilen har
+  hover, tittelen bruker appens blekk- og dempede farger, og underteksten er lik skallet.
+- Desktop: Material-formene (felt, knapper, kort, menyer) følger skallets radius-skala.
+- Desktop: filradene har avrundet hover-tone og «…»-menyen er alltid synlig.
 
 - Android: «Modeller og nøkler» viser hele leverandørkatalogen fra bridgen, med status
   (lokal / konfigurert / ikke konfigurert), API-nøkkel, base-URL og modell.

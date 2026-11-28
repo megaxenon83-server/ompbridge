@@ -2,6 +2,8 @@ package net.nimay.chatompomp.desktop
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +80,11 @@ import org.json.JSONObject
 
 // ------------------------------------------------------------------ shared bits
 
-/** Tool screen header: back arrow, title + subtitle, and per-screen actions. */
+/**
+ * Tool screen header in the same tone as the shell: no bar, no hard divider, the
+ * back arrow sits on the background like the sidebar rows and the title uses the
+ * app's own ink/muted colours instead of Material defaults.
+ */
 @Composable
 fun ToolBar(
     title: String,
@@ -86,45 +92,57 @@ fun ToolBar(
     subtitle: String = "",
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val theme = LocalThemeSpec.current
+    val hover = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 6.dp, end = 10.dp),
+        Modifier.fillMaxWidth().height(60.dp).padding(start = 10.dp, end = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(28.dp)) {
+        Box(
+            Modifier.size(30.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (hovered) theme.raised else Color.Transparent)
+                .hoverable(hover)
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = t("Tilbake", "Back"),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                tint = if (hovered) theme.ink else theme.muted,
+                modifier = Modifier.size(17.dp),
             )
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                fontSize = 13.5.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = theme.ink,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             if (subtitle.isNotBlank()) {
                 Text(
                     subtitle,
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                    color = theme.muted,
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
+        Spacer(Modifier.width(8.dp))
         actions()
     }
 }
 
+/** Kept as breathing room where a screen used to draw a divider. */
 @Composable
 fun ToolDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline))
+    Spacer(Modifier.height(2.dp))
 }
 
 @Composable
@@ -576,11 +594,16 @@ private fun FileRow(
     onDelete: (FsEntry) -> Unit,
     onCopy: (FsEntry) -> Unit = {},
 ) {
+    val theme = LocalThemeSpec.current
+    val hoverSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by hoverSource.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (hovered) theme.raised.copy(alpha = 0.55f) else Color.Transparent)
+            .hoverable(hoverSource)
             .clickable(onClick = onClick)
-            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
