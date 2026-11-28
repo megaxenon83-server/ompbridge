@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.11.7";
+const VERSION = "2.11.8";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1553,7 +1553,7 @@ class OmpRuntime {
     if (state.sessionFile) this.sessionFile = state.sessionFile;
     if (state.sessionId) this.sessionId = state.sessionId;
     if (state.sessionName) this.sessionTitle = state.sessionName;
-    this.broadcast({ type: "state", cwd: this.cwd, state: publicState(state) });
+    this.broadcast({ type: "state", cwd: this.cwd, state: publicState(state, this.working) });
     return state;
   }
 
@@ -1726,7 +1726,7 @@ function publicModels(models) {
   return (models || []).map(publicModel).filter(Boolean);
 }
 
-function publicState(state) {
+function publicState(state, working = false) {
   if (!state) return null;
   return {
     sessionId: state.sessionId,
@@ -1735,6 +1735,7 @@ function publicState(state) {
     model: publicModel(state.model),
     thinkingLevel: state.thinkingLevel,
     isStreaming: !!state.isStreaming,
+    working: !!(working || state.isStreaming || state.isCompacting),
     isCompacting: !!state.isCompacting,
     messageCount: state.messageCount || 0,
     queuedMessageCount: state.queuedMessageCount || 0,
@@ -1973,7 +1974,7 @@ function startTurnWatchdog() {
       releaseRuntimeGpu(runtime);
       try { finishTurn(runtime); } catch {}
       runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile, idleMs: idle });
-      runtime.broadcast({ type: "state", cwd: runtime.cwd, state: publicState(runtime.state) });
+      runtime.broadcast({ type: "state", cwd: runtime.cwd, state: publicState(runtime.state, runtime.working) });
       runtime.refreshState?.().catch(() => {});
     }
   }, 15000);

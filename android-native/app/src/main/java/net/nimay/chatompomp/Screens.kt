@@ -645,6 +645,9 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
                             Text(if (vm.gpuReleaseState == "busy") "Frigjør …" else "Frigjør")
                         }
                     }
+                    if (vm.busy) {
+                        TextButton(onClick = { vm.stop() }) { Text("Stopp") }
+                    }
                     if (vm.error.contains("Konteksten er full", ignoreCase = true)) {
                         TextButton(onClick = {
                             vm.dismissError()

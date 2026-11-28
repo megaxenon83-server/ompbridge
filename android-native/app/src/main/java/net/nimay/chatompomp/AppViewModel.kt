@@ -117,6 +117,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var thinkingLevel by mutableStateOf("")
     var compacting by mutableStateOf(false)
     var gpuReleaseState by mutableStateOf("")
+    var sending by mutableStateOf(false)
         private set
 
     // Chat / Plan / Bygg — samme bridge-profil (chatProfile) som Desktop bruker.
@@ -558,7 +559,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     phase = if (compactingNow) "Komprimerer kontekst …" else stream.phase,
                     tokensPerSecond = state.optDouble("tokensPerSecond", 0.0),
                 )
-                busy = state.optBoolean("isStreaming") || compactingNow
+                busy = state.optBoolean("isStreaming") || compactingNow || state.optBoolean("working")
                 state.optString("thinkingLevel").takeIf { it.isNotBlank() }?.let { stateThinkingLevel = it }
                 state.optJSONObject("contextUsage")?.let { usage ->
                     contextTokens = usage.optInt("tokens", 0)
@@ -798,7 +799,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (text.isBlank() || activeFile.isBlank()) return
         val optimistic = Entry(id = "local-" + System.currentTimeMillis(), role = "user", text = text, timestamp = System.currentTimeMillis())
         messages = messages + optimistic
-        busy = true
+        messages = messages + optimistic
+        modelSwitchText = ""
         modelMetrics = null
         draft = ""
         if (activeFile.isNotBlank()) bridge.saveDraft(activeFile, "")
@@ -827,7 +829,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             kotlinx.coroutines.delay(45_000)
             if (stream.active && streamingId.isBlank() &&
                 (stream.phase == "Klargjør OMP" || stream.phase.startsWith("Komprimerer"))) {
-                error = "OMP jobber fortsatt — konteksten komprimeres. Trykk stopp for å avbryte."
+                error = if (compacting) {
+                    "OMP komprimerer konteksten. Bruk stopp for å avbryte."
+                } else {
+                    "OMP klargjør fortsatt. Bruk stopp for å avbryte."
+                }
             }
         }
         viewModelScope.launch {
@@ -850,7 +856,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 busy = false
                 stream = StreamState()
             }
-        }
+            }
+            sending = false
     }
 
     fun stop() {
@@ -858,6 +865,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { bridge.post("/api/abort", JSONObject().apply { put("cwd", activeCwd); put("file", activeFile) }) }
             busy = false
+            sending = false
             modelMetrics = null
             stream = StreamState(active = false)
         }
