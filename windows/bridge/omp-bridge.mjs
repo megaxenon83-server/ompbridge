@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.9.99";
+const VERSION = "2.10.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1822,6 +1822,7 @@ function summariseMessage(message, messageId) {
 // ---------------------------------------------------------------------------
 
 const runtimes = new Map();
+const modelJobs = new Map();
 const profileFile = path.join(HERE, "chat-profiles.json");
 const chatProfiles = new Map(Object.entries(readJsonFile(profileFile) || {}));
 const defaultChatProfile = { mode: "build", light: false };
@@ -4577,6 +4578,74 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 200, { ok: false, error: String(error?.message || error), models: [] });
         }
+      }      case "GET /api/models/installed": {
+        const models = [];
+        try {
+          const resp = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(4000) });
+          if (resp.ok) {
+            const data = await resp.json();
+            for (const m of data.models || []) {
+              models.push({ name: m.name, size: Number(m.size || 0), engine: "ollama", modified: m.modified_at || "" });
+            }
+          }
+        } catch {}
+        try {
+          const servers = await localModels.listServers();
+          for (const server of servers) {
+            models.push({
+              name: server.name || server.id || server.provider,
+              size: 0,
+              engine: server.provider || "llama.cpp",
+              modified: "",
+              server: server.id || "",
+            });
+          }
+        } catch {}
+        return json(res, 200, { ok: true, models });
+      }
+      case "POST /api/models/pull": {
+        const body = await readBody(req);
+        const name = String(body.name || "").trim();
+        if (!name) return json(res, 400, { error: "Mangler modellnavn" });
+        const id = crypto.randomBytes(5).toString("hex");
+        const job = { id, name, state: "running", percent: 0, error: "", started: Date.now() };
+        modelJobs.set(id, job);
+        try {
+          const child = spawn("ollama", ["pull", name], { windowsHide: true });
+          child.stdout.on("data", chunk => {
+            const text = String(chunk);
+            const matches = text.match(/(\d{1,3})%/g);
+            if (matches && matches.length) job.percent = Number(matches[matches.length - 1].replace("%", ""));
+            if (/success/i.test(text)) job.percent = 100;
+          });
+          child.stderr.on("data", chunk => { job.error = String(chunk).slice(0, 400); });
+          child.on("close", code => {
+            job.state = code === 0 ? "done" : "failed";
+            if (code === 0) job.percent = 100;
+            if (!job.error && code !== 0) job.error = `ollama pull avsluttet med kode ${code}`;
+          });
+          child.on("error", error => { job.state = "failed"; job.error = String(error?.message || error); });
+        } catch (error) {
+          job.state = "failed";
+          job.error = String(error?.message || error);
+        }
+        return json(res, 200, { ok: true, id });
+      }
+      case "GET /api/models/job": {
+        const q = new URL(req.url, "http://localhost").searchParams;
+        const job = modelJobs.get(String(q.get("id") || ""));
+        return json(res, 200, { ok: !!job, job: job || null });
+      }
+      case "POST /api/models/delete": {
+        const body = await readBody(req);
+        const name = String(body.name || "").trim();
+        if (!name) return json(res, 400, { error: "Mangler modellnavn" });
+        const code = await new Promise(resolve => {
+          const child = spawn("ollama", ["rm", name], { windowsHide: true });
+          child.on("close", value => resolve(value));
+          child.on("error", () => resolve(-1));
+        });
+        return json(res, 200, { ok: code === 0, error: code === 0 ? "" : "Kunne ikke slette modellen (ollama rm)" });
       }      case "GET /api/local/servers": {
         try {
           return json(res, 200, { ok: true, servers: await localModels.listServers() });
