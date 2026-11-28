@@ -55,6 +55,9 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
     var adviceQuery by remember { mutableStateOf("") }
     var adviceReply by remember { mutableStateOf("") }
     var adviceItems by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var chatLog by remember { mutableStateOf<List<Pair<Boolean, String>>>(emptyList()) }
+    var chatInput by remember { mutableStateOf("") }
+    var chatBusy by remember { mutableStateOf(false) }
     fun searchModels() {
         if (query.isBlank()) return
         scope.launch {
@@ -236,6 +239,61 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                             }
                         }, shape = RoundedCornerShape(8.dp), color = theme.brand) {
                             Text(t("Spør", "Ask"), color = theme.background, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                    if (chatLog.isNotEmpty()) {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
+                            items(chatLog) { (fromUser, line) ->
+                                Text(
+                                    (if (fromUser) "Du: " else "Rådgiver: ") + line,
+                                    color = if (fromUser) theme.muted else theme.ink,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
+                                .background(theme.background).padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (chatInput.isBlank()) Text(t("Spør om modeller …", "Ask about models …"), color = theme.muted, fontSize = 12.sp)
+                            BasicTextField(
+                                value = chatInput,
+                                onValueChange = { chatInput = it },
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = theme.ink),
+                                cursorBrush = SolidColor(theme.brand),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(onClick = {
+                            val text = chatInput.trim()
+                            if (text.isNotBlank() && !chatBusy) {
+                                chatLog = chatLog + (true to text)
+                                chatInput = ""
+                                chatBusy = true
+                                scope.launch {
+                                    runCatching {
+                                        val arr = org.json.JSONArray()
+                                        for ((fromUser, line) in chatLog) {
+                                            arr.put(JSONObject().apply {
+                                                put("role", if (fromUser) "user" else "assistant")
+                                                put("content", line)
+                                            })
+                                        }
+                                        val data = vm.bridge.post("/api/assistant/chat", JSONObject().put("messages", arr))
+                                        chatLog = chatLog + (false to data.optString("reply"))
+                                    }.onFailure { chatLog = chatLog + (false to (it.message ?: "Feil")) }
+                                    chatBusy = false
+                                }
+                            }
+                        }, shape = RoundedCornerShape(8.dp), color = theme.brand) {
+                            Text(t("Send", "Send"), color = theme.background, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
                         }
                     }

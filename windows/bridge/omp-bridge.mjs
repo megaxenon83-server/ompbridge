@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.12.4";
+const VERSION = "2.13.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4704,6 +4704,43 @@ async function handle(req, res) {
             " Ollama-treff kan lastes ned med ett klikk; Hugging Face-treff trenger serveroppsett."
           : "Fant ingen treff. Prøv et mer konkret navn, f.eks. «qwen coder» eller «llama 3 8b».";
         return json(res, 200, { ok: true, reply, suggestions: scored, vramMb });
+      }      case "POST /api/assistant/chat": {
+        const body = await readBody(req);
+        const history = Array.isArray(body.messages) ? body.messages : [];
+        const resident = localModels.readResident();
+        let base = "", model = "";
+        if (resident) {
+          const managed = localModels.managedForModel?.(resident);
+          base = String(resident.baseUrl || (managed && managed.baseUrl) || "").replace(/\/$/, "");
+          model = String(resident.id || resident.modelId || "");
+          if (base && !base.endsWith("/v1")) base += "/v1";
+        }
+        const system = {
+          role: "system",
+          content: "Du er OMP-modellrådgiveren. Du hjelper brukeren å velge og installere lokale modeller på denne PC-en. " +
+            "Svar kort og konkret på norsk. Anbefal modeller som passer i VRAM, og forklar om Ollama eller llama.cpp er enklest. " +
+            "Ikke finn på modellnavn; bruk de du kjenner fra Ollama-biblioteket eller Hugging Face."
+        };
+        if (base && model) {
+          try {
+            const resp = await fetch(base + "/chat/completions", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ model, messages: [system, ...history].slice(-10), max_tokens: 500, stream: false }),
+              signal: AbortSignal.timeout(120000)
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              const reply = data?.choices?.[0]?.message?.content || "";
+              if (reply.trim()) return json(res, 200, { ok: true, reply: reply.trim(), engine: model });
+            }
+          } catch {}
+        }
+        const last = String(history.filter(m => m.role === "user").slice(-1)[0]?.content || "");
+        const fallback = last
+          ? `Jeg kan ikke nå en lokal modell akkurat nå, men søk etter «${last}» i modellvinduet — Ollama-treff kan lastes ned med ett klikk.`
+          : "Last en modell først (Ollama eller llama.cpp), så kan jeg svare mer utfyllende.";
+        return json(res, 200, { ok: true, reply: fallback, engine: "" });
       }      case "GET /api/models/search": {
         const q = new URL(req.url, "http://localhost").searchParams.get("q") || "";
         const query = q.trim();
