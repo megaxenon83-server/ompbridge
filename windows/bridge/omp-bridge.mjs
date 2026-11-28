@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.11.8";
+const VERSION = "2.12.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4653,6 +4653,40 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 500, { ok: false, error: String(error?.message || error) });
         }
+      }      case "GET /api/models/search": {
+        const q = new URL(req.url, "http://localhost").searchParams.get("q") || "";
+        const query = q.trim();
+        if (!query) return json(res, 200, { ok: true, results: [] });
+        const results = [];
+        try {
+          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(query) +
+            "&limit=12&sort=downloads&direction=-1", { signal: AbortSignal.timeout(8000) });
+          if (resp.ok) {
+            const data = await resp.json();
+            for (const m of Array.isArray(data) ? data : []) {
+              const tags = Array.isArray(m.tags) ? m.tags : [];
+              results.push({
+                name: m.id,
+                source: "huggingface",
+                downloads: Number(m.downloads || 0),
+                gguf: tags.includes("gguf"),
+                installable: false,
+              });
+            }
+          }
+        } catch {}
+        try {
+          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(8000) });
+          if (resp.ok) {
+            const html = await resp.text();
+            const names = new Set();
+            for (const match of html.matchAll(/href="\/library\/([a-z0-9._-]+)"/gi)) names.add(match[1]);
+            for (const name of names) {
+              results.unshift({ name, source: "ollama", downloads: 0, gguf: true, installable: true });
+            }
+          }
+        } catch {}
+        return json(res, 200, { ok: true, results: results.slice(0, 20) });
       }      case "GET /api/models/installed": {
         const models = [];
         try {

@@ -50,6 +50,24 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
     var models by remember { mutableStateOf<List<LocalModel>>(emptyList()) }
     var pullName by remember { mutableStateOf("") }
     var jobText by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    fun searchModels() {
+        if (query.isBlank()) return
+        scope.launch {
+            runCatching {
+                val data = vm.bridge.get("/api/models/search", mapOf("q" to query))
+                val array = data.optJSONArray("results")
+                val list = mutableListOf<Pair<String, Boolean>>()
+                if (array != null) for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    list += item.optString("name") to item.optBoolean("installable")
+                }
+                results = list
+                jobText = "${list.size} treff"
+            }.onFailure { jobText = it.message ?: "Søket feilet" }
+        }
+    }
     var pullPercent by remember { mutableStateOf(-1) }
     var busy by remember { mutableStateOf(false) }
 
@@ -154,6 +172,54 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
+                                .background(theme.background).padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (query.isBlank()) {
+                                Text(t("Søk etter modell (Ollama/Hugging Face)", "Search models (Ollama/Hugging Face)"), color = theme.muted, fontSize = 12.sp)
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = { query = it },
+                                singleLine = true,
+                                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = theme.ink),
+                                cursorBrush = SolidColor(theme.brand),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Surface(onClick = { searchModels() }, shape = RoundedCornerShape(8.dp), color = theme.raised) {
+                            Text(t("Søk", "Search"), color = theme.ink, fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp))
+                        }
+                    }
+                    if (results.isNotEmpty()) {
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
+                            items(results) { (name, installable) ->
+                                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(name, color = theme.ink, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Surface(
+                                        onClick = {
+                                            if (installable) {
+                                                pullName = name
+                                                pull()
+                                            } else {
+                                                jobText = "GGUF fra Hugging Face: serveroppsett kommer i neste steg."
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(7.dp), color = theme.raised,
+                                    ) {
+                                        Text(if (installable) t("Last ned", "Download") else t("Server", "Server"),
+                                            color = theme.muted, fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(8.dp))
