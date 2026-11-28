@@ -1,5 +1,15 @@
 # Changelog
 
+## Bridge 2.10.3 / Desktop 0.9.16 / Android 1.0.24 — Bolk 1: arbeidsmodus i Desktop
+
+- Desktop: Chat / Plan / Bygg er tilbake som segmenterte chips i composeren, i samme
+  premium-tone som resten av skallet. Valget sendes som bridgens chatProfile sammen med
+  hver oppgave, så chat-profiles.json og OMPs arbeidsmodus følger valget.
+- Desktop: klikk på en samtale i sidemenyen tar deg alltid tilbake til chat-skjermen
+  (tidligere ble du stående i en verktøyskjerm).
+- Android: arbeidsmodus-chipene i samtaleinnstillingene er koblet til samme chatProfile,
+  og modusen vises i modell-chippen i composeren.
+
 ## Bridge 2.9.88 / Desktop 0.8.45 / Android 1.0.18 — Fase 16a: Rutiner
 
 - Bridge: new `POST /api/device/action` endpoint that reuses the ADB device-control

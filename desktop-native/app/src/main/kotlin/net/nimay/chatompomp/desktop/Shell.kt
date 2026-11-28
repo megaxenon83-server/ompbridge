@@ -345,7 +345,7 @@ private fun CodexSidebar(
             items(vm.projects) { project -> ProjectRow(vm, project) }
             groups.forEach { (label, list) ->
                 item { SectionLabel(label, theme) }
-                items(list) { session -> SessionRow(vm, session, active = session.file == vm.activeFile) }
+                items(list) { session -> SessionRow(vm, session, active = session.file == vm.activeFile, onOpen = { onGo("chat") }) }
             }
             if (vm.sessions.isEmpty()) {
                 item {
@@ -406,7 +406,7 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
 }
 
 @Composable
-private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean) {
+private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean, onOpen: () -> Unit = {}) {
     val theme = vm.theme
     val hoverSource = rowHover()
     val hovered by hoverSource.collectIsHoveredAsState()
@@ -415,7 +415,7 @@ private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean)
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(7.dp))
             .background(when { active -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
-            .clickable { vm.openSession(session) }
+            .clickable { vm.openSession(session); onOpen() }
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -862,6 +862,8 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        ModeChips(vm)
+                        Spacer(Modifier.width(8.dp))
                         Surface(
                             onClick = onOpenModels,
                             shape = RoundedCornerShape(999.dp),
@@ -897,6 +899,39 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModeChips(vm: ChatViewModel) {
+    val theme = vm.theme
+    val options = listOf(
+        "chat" to t("Chat", "Chat"),
+        "plan" to t("Plan", "Plan"),
+        "build" to t("Bygg", "Build"),
+    )
+    Row(
+        Modifier.clip(RoundedCornerShape(999.dp)).background(theme.raised).padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for ((id, label) in options) {
+            val active = vm.chatMode == id
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (active) theme.brand.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable { vm.chooseChatMode(id) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    label,
+                    color = if (active) theme.brand else theme.muted,
+                    fontSize = 11.5.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                )
             }
         }
     }

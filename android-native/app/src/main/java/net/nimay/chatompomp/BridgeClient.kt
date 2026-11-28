@@ -72,6 +72,14 @@ class BridgeClient(private val context: Context) {
 
     fun saveThemeId(id: String) { prefs.edit().putString("themeId", id).apply() }
 
+    fun loadChatMode(): String = prefs.getString("chatMode", "build") ?: "build"
+
+    fun saveChatMode(value: String) { prefs.edit().putString("chatMode", value).apply() }
+
+    fun loadChatLight(): Boolean = prefs.getBoolean("chatLight", false)
+
+    fun saveChatLight(value: Boolean) { prefs.edit().putBoolean("chatLight", value).apply() }
+
     fun seenCount(file: String): Int = prefs.getInt("seen:" + file, -1)
 
     fun markSeen(file: String, count: Int) { prefs.edit().putInt("seen:" + file, count).apply() }

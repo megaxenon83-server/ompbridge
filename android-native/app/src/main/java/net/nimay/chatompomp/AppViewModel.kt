@@ -109,6 +109,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var thinkingLevel by mutableStateOf("")
         private set
+
+    // Chat / Plan / Bygg — samme bridge-profil (chatProfile) som Desktop bruker.
+    var chatMode by mutableStateOf("build")
+        private set
+    var chatLight by mutableStateOf(false)
+        private set
     private var activeProvider = ""
     private var activeModelId = ""
     private var stateThinkingLevel = ""
@@ -163,6 +169,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         themeId = bridge.loadThemeId()
         lang = runCatching { AppLang.valueOf(bridge.loadLang()) }.getOrDefault(AppLang.NB)
+        chatMode = bridge.loadChatMode().takeIf { it in CHAT_MODES } ?: "build"
+        chatLight = bridge.loadChatLight()
         pinned = bridge.pinnedFiles()
         routines = routineStore.load()
         shifts = shiftStore.load()
@@ -443,6 +451,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val data = bridge.get("/api/session/messages", mapOf("file" to info.file))
+                data.optJSONObject("chatProfile")?.let { profile -> applyChatProfile(profile) }
                 val array = data.optJSONArray("messages")
                 messages = if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
                     val item = array.optJSONObject(index) ?: return@mapNotNull null
@@ -465,6 +474,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching {
                 val snapshot = bridge.get("/api/state", mapOf("cwd" to info.cwd))
+                snapshot.optJSONObject("chatProfile")?.let { profile -> applyChatProfile(profile) }
                 snapshot.optJSONObject("state")?.optJSONObject("contextUsage")?.let { usage ->
                     contextTokens = usage.optInt("tokens", 0)
                     val window = usage.optInt("contextWindow", 0)
@@ -779,6 +789,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     put("cwd", activeCwd)
                     put("file", activeFile)
                     put("text", promptText)
+                    put("chatProfile", chatProfileJson())
                     if (thinkingLevel.isNotBlank() && activeProvider.isNotBlank() && activeModelId.isNotBlank()) {
                         put("thinking", JSONObject().apply {
                             put("provider", activeProvider)
@@ -1433,6 +1444,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTheme(id: String) { themeId = id; bridge.saveThemeId(id) }
 
+    /** Bruker bridgens chatProfile (chat | plan | build), likt Desktop. */
+    private fun applyChatProfile(profile: JSONObject) {
+        val mode = profile.optString("mode")
+        if (mode in CHAT_MODES) chatMode = mode
+        chatLight = profile.optBoolean("light", chatLight)
+    }
+
+    fun chooseChatMode(mode: String) {
+        if (mode !in CHAT_MODES || mode == chatMode) return
+        chatMode = mode
+        bridge.saveChatMode(mode)
+    }
+
+    fun chooseChatLight(light: Boolean) {
+        if (light == chatLight) return
+        chatLight = light
+        bridge.saveChatLight(light)
+    }
+
+    fun chatProfileJson(): JSONObject = JSONObject().apply {
+        put("mode", chatMode)
+        put("light", chatLight)
+    }
+
     fun selectLang(value: AppLang) {
         lang = value
         bridge.saveLang(value.name)
@@ -1752,3 +1787,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 }
+
+/** Arbeidsmodusene bridgen godtar i chatProfile.mode. */
+private val CHAT_MODES = setOf("chat", "plan", "build")

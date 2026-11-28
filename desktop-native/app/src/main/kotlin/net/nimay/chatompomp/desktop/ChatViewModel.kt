@@ -95,6 +95,16 @@ class ChatViewModel {
     var thinkingLevel by mutableStateOf("")
         private set
 
+    /**
+     * Chat / Plan / Bygg — the same bridge chatProfile the Android app uses.
+     * The bridge stores it per project (chat-profiles.json) and applies it on the
+     * next prompt, so the chips are sent along with every /api/prompt call.
+     */
+    var chatMode by mutableStateOf("build")
+        private set
+    var chatLight by mutableStateOf(false)
+        private set
+
     // ------------------------------------------------------------------- files
 
     var fsPath by mutableStateOf("")
@@ -185,6 +195,8 @@ class ChatViewModel {
         themeId = prefs.themeId()
         lang = prefs.lang()
         pinned = prefs.pinned()
+        chatMode = prefs.string("chatMode", "build").takeIf { it in CHAT_MODES } ?: "build"
+        chatLight = prefs.bool("chatLight", false)
         detected = BridgeConfig.detect()
         scope.launch { autoConnect() }
     }
@@ -360,10 +372,12 @@ class ChatViewModel {
                     model.optString("name").takeIf { it.isNotBlank() }?.let { activeModelName = it }
                     syncThinking(model.optString("provider"), model.optString("id"))
                 }
+                data.optJSONObject("chatProfile")?.let { profile -> applyChatProfile(profile) }
             }.onFailure { error = it.message ?: "Kunne ikke hente samtalen." }
             runCatching {
                 val snapshot = bridge.get("/api/state", mapOf("cwd" to info.cwd))
                 snapshot.optJSONObject("state")?.let { state -> applyState(state) }
+                snapshot.optJSONObject("chatProfile")?.let { profile -> applyChatProfile(profile) }
                 applyPending(snapshot.optJSONObject("request"))
             }
         }
@@ -679,6 +693,7 @@ class ChatViewModel {
                     put("cwd", activeCwd)
                     put("file", activeFile)
                     put("text", value)
+                    put("chatProfile", chatProfileJson())
                     if (thinkingLevel.isNotBlank() && activeProvider.isNotBlank() && activeModelId.isNotBlank()) {
                         put("thinking", JSONObject().apply {
                             put("provider", activeProvider)
@@ -1233,6 +1248,32 @@ class ChatViewModel {
 
     // ---------------------------------------------------------------- UI state
 
+    // ------------------------------------------------------------ chat profile
+
+    /** Applies the bridge's chatProfile (chat | plan | build). */
+    private fun applyChatProfile(profile: JSONObject) {
+        val mode = profile.optString("mode")
+        if (mode in CHAT_MODES) chatMode = mode
+        chatLight = profile.optBoolean("light", chatLight)
+    }
+
+    fun chooseChatMode(mode: String) {
+        if (mode !in CHAT_MODES || mode == chatMode) return
+        chatMode = mode
+        prefs.put("chatMode", mode)
+    }
+
+    fun chooseChatLight(light: Boolean) {
+        if (light == chatLight) return
+        chatLight = light
+        prefs.put("chatLight", light)
+    }
+
+    fun chatProfileJson(): JSONObject = JSONObject().apply {
+        put("mode", chatMode)
+        put("light", chatLight)
+    }
+
     fun selectTheme(id: String) {
         themeId = id
         prefs.put("themeId", id)
@@ -1284,3 +1325,6 @@ class ChatViewModel {
 // stripped before the terminal output reaches the view.
 private val ANSI_CSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
 private val ANSI_OSC = Regex("\u001B\\][^\u0007]*\u0007")
+
+/** The three work modes the bridge understands in chatProfile.mode. */
+private val CHAT_MODES = setOf("chat", "plan", "build")

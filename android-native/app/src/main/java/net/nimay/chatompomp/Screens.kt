@@ -746,6 +746,12 @@ private fun ToolRow(entry: Entry) {
     }
 }
 
+private fun chatModeLabel(mode: String): String = when (mode) {
+    "chat" -> "Chat"
+    "plan" -> "Plan"
+    else -> "Bygg"
+}
+
 // ------------------------------------------------------------------ composer
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -762,8 +768,6 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
     var showSettings by remember { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
     var showThemes by remember { mutableStateOf(false) }
-    var light by remember { mutableStateOf(false) }
-    var mode by remember { mutableStateOf("build") }
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -866,7 +870,9 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                         modifier = Modifier.clickable { vm.loadModels(); showModels = true },
                     ) {
                         Text(
-                            vm.activeModelName.ifBlank { "Velg modell" } + (if (vm.thinkingLevel.isNotBlank()) " · " + vm.thinkingLabel(vm.thinkingLevel) else ""),
+                            vm.activeModelName.ifBlank { "Velg modell" } +
+                                (if (vm.thinkingLevel.isNotBlank()) " · " + vm.thinkingLabel(vm.thinkingLevel) else "") +
+                                " · " + chatModeLabel(vm.chatMode),
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -918,7 +924,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                 Text(t("KONTEKST", "CONTEXT"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(t("Light context", "Light context"), modifier = Modifier.weight(1f))
-                    Switch(checked = light, onCheckedChange = { light = it })
+                    Switch(checked = vm.chatLight, onCheckedChange = { vm.chooseChatLight(it) })
                 }
                 Row(
                     Modifier.fillMaxWidth()
@@ -950,11 +956,11 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                     modifier = Modifier.padding(top = 12.dp))
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (option in listOf("chat" to "Chat", "plan" to "Plan", "build" to "Bygg")) {
-                        val selected = mode == option.first
+                        val selected = vm.chatMode == option.first
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier.weight(1f).clickable { mode = option.first },
+                            modifier = Modifier.weight(1f).clickable { vm.chooseChatMode(option.first) },
                         ) {
                             Text(option.second, modifier = Modifier.padding(vertical = 9.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
