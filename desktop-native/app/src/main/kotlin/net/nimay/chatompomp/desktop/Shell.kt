@@ -128,12 +128,14 @@ fun CodexShell(
     var showNew by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
+    var showNewProject by remember { mutableStateOf(false) }
 
     vm.approval?.let { ApprovalDialog(vm, it) }
     if (showModel) ModelDialog(vm) { showModel = false }
     if (showNew) NewChatDialog(vm) { showNew = false }
     if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true })
     if (showTheme) ThemeDialog(vm) { showTheme = false }
+    if (showNewProject) NewProjectDialog(vm) { showNewProject = false }
 
     val sidebarTone = theme.sidebar
     Box(Modifier.fillMaxSize().background(sidebarTone)) {
@@ -145,6 +147,7 @@ fun CodexShell(
                 onNew = { showNew = true },
                 onSettings = { showSettings = true },
                 onPalette = { state.openPalette() },
+                onNewProject = { showNewProject = true },
             )
             // One rounded sheet lies on the sidebar colour: no hard vertical seam.
             Box(
@@ -264,6 +267,7 @@ private fun CodexSidebar(
     onNew: () -> Unit,
     onSettings: () -> Unit,
     onPalette: () -> Unit,
+    onNewProject: () -> Unit,
 ) {
     val theme = vm.theme
     val groups = remember(vm.sessions) { groupSessions(vm.sessions) }
@@ -303,10 +307,28 @@ private fun CodexSidebar(
         }
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp)) {
-            if (vm.projects.isNotEmpty()) {
-                item { SectionLabel(t("PROSJEKTER", "PROJECTS"), theme) }
-                items(vm.projects) { project -> ProjectRow(vm, project) }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        t("PROSJEKTER", "PROJECTS"),
+                        color = theme.muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(
+                        Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).clickable { onNewProject() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = t("Nytt prosjekt", "New project"), tint = theme.muted, modifier = Modifier.size(14.dp))
+                    }
+                }
             }
+            items(vm.projects) { project -> ProjectRow(vm, project) }
             groups.forEach { (label, list) ->
                 item { SectionLabel(label, theme) }
                 items(list) { session -> SessionRow(vm, session, active = session.file == vm.activeFile) }

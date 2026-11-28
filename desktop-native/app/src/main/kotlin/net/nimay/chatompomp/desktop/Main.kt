@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,22 @@ fun main() = application {
                 window.setBounds(x, y, w, h)
             },
         )
+        // Dropping a folder on the window opens it as a project.
+        DisposableEffect(window) {
+            val target = object : java.awt.dnd.DropTarget() {
+                override fun drop(evt: java.awt.dnd.DropTargetDropEvent) {
+                    runCatching {
+                        evt.acceptDrop(java.awt.dnd.DnDConstants.ACTION_COPY)
+                        @Suppress("UNCHECKED_CAST")
+                        val files = evt.transferable.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as List<java.io.File>
+                        files.firstOrNull { it.isDirectory }?.let { vm.newSession(it.absolutePath) }
+                        evt.dropComplete(true)
+                    }
+                }
+            }
+            window.contentPane.dropTarget = target
+            onDispose { window.contentPane.dropTarget = null }
+        }
         ChatOmpTheme(vm.theme) {
             CompositionLocalProvider(LocalLang provides vm.lang) {
                 RootScreen(vm = vm, shell = shell, controls = controls)
