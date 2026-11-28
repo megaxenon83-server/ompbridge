@@ -357,7 +357,7 @@ fun NewChatDialog(vm: ChatViewModel, onClose: () -> Unit) {
 
 /** Chat settings: language, theme, model and the bridge we are connected to. */
 @Composable
-fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit) {
+fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit, onOpenQr: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -393,6 +393,16 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenQr() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Koble til Android (QR)", "Connect Android (QR)"), modifier = Modifier.weight(1f))
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 Row(
                     Modifier.fillMaxWidth()

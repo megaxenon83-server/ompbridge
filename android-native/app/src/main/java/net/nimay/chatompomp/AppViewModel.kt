@@ -220,6 +220,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Handle a chatomp://pair/<ticket> link: exchange the nonce and store the pairing. */
     suspend fun pair(link: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val direct = Regex("omp2://([^:/]+):(\\d+)\\?token=([^&\\s]+)").find(link)
+            if (direct != null) {
+                val host = direct.groupValues[1]
+                val port = direct.groupValues[2]
+                val token = direct.groupValues[3]
+                val stored = Pairing("http://$host:$port", token)
+                bridge.save(stored)
+                pairing = stored
+                return@runCatching Unit
+            }
             val start = link.indexOf("chatomp://pair/")
             require(start >= 0) { "Ukjent paringslenke." }
             val ticket = String(Base64.decode(link.substring(start + "chatomp://pair/".length).trim(), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP))
