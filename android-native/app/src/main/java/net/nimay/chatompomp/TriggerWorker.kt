@@ -31,10 +31,21 @@ object TriggerScheduler {
 class TriggerWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val context = applicationContext
+        TriggerCheck.run(applicationContext)
+        return Result.success()
+    }
+}
+
+/**
+ * Selve vurderingen, delt mellom den periodiske workeren og de eksakte alarmene.
+ */
+object TriggerCheck {
+
+    suspend fun run(context: Context) {
+        val applicationContext = context
         val store = RoutineStore(context)
         val routines = store.load()
-        if (routines.none { it.trigger.type != "manual" }) return Result.success()
+        if (routines.none { it.trigger.type != "manual" }) return
 
         val shifts = ShiftStore(context).load()
         val places = PlaceStore(context).load()
@@ -64,7 +75,6 @@ class TriggerWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 Notifications.triggerReady(context, routine)
             }
         }
-        return Result.success()
     }
 
     /** Fires only when the phone crosses the radius, not on every check. */

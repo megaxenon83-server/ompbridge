@@ -171,14 +171,19 @@ fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
                         if (vm.providerModels.isNotEmpty()) {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 items(vm.providerModels) { model ->
-                                    FilterChip(
-                                        selected = model == modelText,
+                                    TextButton(
                                         onClick = {
                                             modelText = model
                                             vm.saveProvider(id, keyText, baseText, model)
                                         },
-                                        label = { Text(model, style = MaterialTheme.typography.labelSmall) },
-                                    )
+                                    ) {
+                                        Text(
+                                            model,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (model == modelText) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
                             }
                         }

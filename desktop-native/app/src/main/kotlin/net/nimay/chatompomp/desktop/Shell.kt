@@ -1,6 +1,7 @@
 package net.nimay.chatompomp.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
@@ -1092,8 +1093,12 @@ private fun ModeChips(vm: ChatViewModel) {
                 Modifier
                     .clip(RoundedCornerShape(999.dp))
                     .background(if (active) theme.brand.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable { vm.chooseChatMode(id) }
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .selectable(
+                        selected = active,
+                        role = androidx.compose.ui.semantics.Role.RadioButton,
+                        onClick = { vm.chooseChatMode(id) },
+                    )
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
             ) {
                 Text(
                     label,

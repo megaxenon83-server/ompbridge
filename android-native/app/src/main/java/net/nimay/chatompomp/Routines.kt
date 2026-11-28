@@ -239,7 +239,7 @@ fun stempleInnTemplate(): Routine = Routine(
 )
 
 /** Rutiner lagres lokalt i appen (JSON i SharedPreferences), ingen sync i 16a. */
-class RoutineStore(context: Context) {
+class RoutineStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("routines", Context.MODE_PRIVATE)
 
     fun load(): List<Routine> = runCatching {
@@ -251,6 +251,8 @@ class RoutineStore(context: Context) {
         val array = JSONArray()
         routines.forEach { array.put(it.toJson()) }
         prefs.edit().putString("items", array.toString()).apply()
+        // Time triggers are exact alarms; keep them in step with the stored list.
+        runCatching { TriggerAlarms.rescheduleAll(context) }
     }
 }
 

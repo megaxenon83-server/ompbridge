@@ -183,6 +183,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         shifts = shiftStore.load()
         places = placeStore.load()
         TriggerScheduler.schedule(getApplication())
+        TriggerAlarms.rescheduleAll(getApplication())
         checkUpdate()
     }
     var activeModelName by mutableStateOf("")
@@ -1423,6 +1424,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setRoutineTrigger(id: String, trigger: Trigger) {
         updateRoutine(id) { it.copy(trigger = trigger) }
         TriggerScheduler.schedule(getApplication())
+        TriggerAlarms.rescheduleAll(getApplication())
     }
 
     fun setRoutineAutoRun(id: String, autoRun: Boolean) {

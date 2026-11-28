@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Fase 16d: eksakte tidstriggere. Sendes bare fra appens egen PendingIntent. -->
+        <receiver android:name=".TriggerAlarmReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="net.nimay.chatompomp.EXACT_TRIGGER" />
+            </intent-filter>
+        </receiver>
         <!-- Fase 16b: lokal rutinemotor uten PC. Aktiveres av brukeren i
              Android-innstillinger (Tilgjengelighet), aldri automatisk. -->
         <service

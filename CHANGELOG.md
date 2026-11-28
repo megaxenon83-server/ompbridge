@@ -1,4 +1,14 @@
-## Bridge 2.10.7 / Desktop 0.9.20 / Android 1.0.28 — Bolk 5: meldingskort og diff
+## Bridge 2.10.8 / Desktop 0.9.21 / Android 1.0.29 — Bolk 6: eksakte alarmer og UX-funn
+
+- Android: tidstriggere planlegges nå som eksakte alarmer (setExactAndAllowWhileIdle) på
+  neste klokkeslett, med SCHEDULE_EXACT_ALARM. Er tillatelsen avslått, brukes en inexakt
+  alarm, og den periodiske WorkManager-sjekken blir stående som sikkerhetsnett.
+- Android: alarmene planlegges på nytt når rutiner endres og ved appstart, og receiveren
+  kjører samme trigger-vurdering som workeren.
+- Desktop: Chat/Plan/Bygg-chipene er nå selectable med radioknapp-rolle, så de kan brukes
+  med tastatur og leses riktig av skjermlesere.
+- Android: modellvalg i leverandørkortet er tekstknapper med 48dp trefflate i stedet for
+  små chips.
 
 - Desktop: verktøykort med kommando og resultat i egne blokker, statusprikk og hover.
   Resultatet pakkes ut av JSON, så man ser kommandoutskriften i stedet for rå JSON.
