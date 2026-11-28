@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.13.0";
+const VERSION = "2.13.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4704,6 +4704,134 @@ async function handle(req, res) {
             " Ollama-treff kan lastes ned med ett klikk; Hugging Face-treff trenger serveroppsett."
           : "Fant ingen treff. Prøv et mer konkret navn, f.eks. «qwen coder» eller «llama 3 8b».";
         return json(res, 200, { ok: true, reply, suggestions: scored, vramMb });
+      }      case "POST /api/models/gguf/install": {
+        const body = await readBody(req);
+        const repo = String(body.repo || "").trim();
+        if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return json(res, 400, { error: "Forventet «eier/repo» fra Hugging Face." });
+        const findServer = () => {
+          const dir = path.join(os.homedir(), ".omp", "llama");
+          const hits = [];
+          const walk = (folder) => {
+            if (!fs.existsSync(folder)) return;
+            for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+              const full = path.join(folder, entry.name);
+              if (entry.isDirectory()) walk(full);
+              else if (/llama-server\.exe$/i.test(entry.name)) hits.push(full);
+            }
+          };
+          walk(dir);
+          return hits[0] || "";
+        };
+        const exe = process.env.LLAMA_SERVER || findServer();
+        if (!exe) return json(res, 409, { error: "llama-server.exe er ikke installert. Kjør «Installer llama.cpp» først." });
+        const id = crypto.randomBytes(5).toString("hex");
+        const job = { id, name: repo, state: "running", percent: 0, error: "", started: Date.now() };
+        modelJobs.set(id, job);
+        (async () => {
+          try {
+            const info = await (await fetch("https://huggingface.co/api/models/" + repo, { signal: AbortSignal.timeout(20000) })).json();
+            const files = (info.siblings || []).map(s => s.rfilename).filter(f => /\.gguf$/i.test(f));
+            if (!files.length) throw new Error("Fant ingen .gguf-filer i repoet.");
+            const pick = String(body.file || "") || files.find(f => /q4_k_m/i.test(f)) || files.sort((a, b) => a.length - b.length)[0];
+            if (!files.includes(pick)) throw new Error("Fant ikke filen " + pick);
+            const dir = path.join(os.homedir(), ".omp", "models");
+            fs.mkdirSync(dir, { recursive: true });
+            const target = path.join(dir, (repo + "-" + pick).replace(/[^\w.-]+/g, "_"));
+            const resp = await fetch("https://huggingface.co/" + repo + "/resolve/main/" + encodeURIComponent(pick), { signal: AbortSignal.timeout(1800000) });
+            if (!resp.ok) throw new Error("Nedlasting feilet: HTTP " + resp.status);
+            const total = Number(resp.headers.get("content-length") || 0);
+            const out = fs.createWriteStream(target);
+            let received = 0;
+            for await (const chunk of resp.body) {
+              out.write(chunk);
+              received += chunk.length;
+              if (total) job.percent = Math.min(90, Math.round(received / total * 90));
+            }
+            await new Promise(resolve => out.end(resolve));
+            const port = 8090 + Math.floor(Math.random() * 40);
+            const label = repo.split("/")[1] || repo;
+            const modelId = label.toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
+            const entry = {
+              id: "gguf-" + modelId,
+              label,
+              engine: "llama.cpp",
+              provider: "llama.cpp",
+              providerAliases: ["llama.cpp", "strata"],
+              modelId,
+              port,
+              command: exe,
+              args: ["-m", target, "-c", "8192", "--host", "127.0.0.1", "--port", String(port)],
+              cwd: path.dirname(exe),
+              healthUrl: "http://127.0.0.1:" + port + "/v1/models",
+            };
+            const file = process.env.OMP_DESKTOP_MANAGED_SERVERS || path.join(os.homedir(), ".omp", "agent", "managed-servers.json");
+            const raw = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")) : { servers: [] };
+            raw.servers = (Array.isArray(raw.servers) ? raw.servers : []).filter(s => s.id !== entry.id);
+            raw.servers.push(entry);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, JSON.stringify(raw, null, 2), "utf8");
+            job.state = "done";
+            job.percent = 100;
+            job.server = entry;
+            try { await localModels.startManagedServer(entry); } catch (error) { job.error = String(error?.message || error); }
+          } catch (error) {
+            job.state = "failed";
+            job.error = String(error?.message || error);
+          }
+        })();
+        return json(res, 200, { ok: true, id });
+      }      case "POST /api/llama/install": {
+        const id = crypto.randomBytes(5).toString("hex");
+        const job = { id, name: "llama.cpp", state: "running", percent: 0, error: "", started: Date.now() };
+        modelJobs.set(id, job);
+        (async () => {
+          try {
+            const release = await (await fetch("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest", {
+              headers: { "User-Agent": "omp-bridge" }, signal: AbortSignal.timeout(20000)
+            })).json();
+            const asset = (release.assets || []).find(a => /bin-win.*x64\.zip$/i.test(a.name || ""))
+              || (release.assets || []).find(a => /win.*x64.*\.zip$/i.test(a.name || ""));
+            if (!asset) throw new Error("Fant ingen Windows-x64-binær i llama.cpp-releases.");
+            const dir = path.join(os.homedir(), ".omp", "llama");
+            fs.mkdirSync(dir, { recursive: true });
+            const zipPath = path.join(dir, "llama.zip");
+            const resp = await fetch(asset.browser_download_url, { signal: AbortSignal.timeout(600000) });
+            if (!resp.ok) throw new Error("Nedlasting feilet: HTTP " + resp.status);
+            const total = Number(resp.headers.get("content-length") || 0);
+            const file = fs.createWriteStream(zipPath);
+            let received = 0;
+            for await (const chunk of resp.body) {
+              file.write(chunk);
+              received += chunk.length;
+              if (total) job.percent = Math.min(95, Math.round(received / total * 100));
+            }
+            await new Promise(resolve => file.end(resolve));
+            await new Promise((resolve, reject) => {
+              const child = spawn("powershell", ["-NoProfile", "-Command",
+                `Expand-Archive -LiteralPath '${zipPath}' -DestinationPath '${dir}' -Force`], { windowsHide: true });
+              child.on("close", code => code === 0 ? resolve() : reject(new Error("Uttrekking feilet")));
+              child.on("error", reject);
+            });
+            try { fs.rmSync(zipPath, { force: true }); } catch {}
+            const found = [];
+            const walk = (folder) => {
+              for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+                const full = path.join(folder, entry.name);
+                if (entry.isDirectory()) walk(full);
+                else if (/llama-server\.exe$/i.test(entry.name)) found.push(full);
+              }
+            };
+            walk(dir);
+            if (!found.length) throw new Error("llama-server.exe ble ikke funnet etter uttrekking.");
+            job.state = "done";
+            job.percent = 100;
+            job.path = found[0];
+          } catch (error) {
+            job.state = "failed";
+            job.error = String(error?.message || error);
+          }
+        })();
+        return json(res, 200, { ok: true, id });
       }      case "POST /api/assistant/chat": {
         const body = await readBody(req);
         const history = Array.isArray(body.messages) ? body.messages : [];

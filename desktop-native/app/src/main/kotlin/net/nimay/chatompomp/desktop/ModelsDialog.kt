@@ -307,7 +307,15 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                                     Text(name, color = theme.ink, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1)
                                     Surface(onClick = {
                                         pullName = name
-                                        if (installable) pull() else jobText = "Hugging Face: serveroppsett kommer."
+                                        if (installable) pull() else {
+                                            jobText = "Starter serveroppsett …"
+                                            scope.launch {
+                                                runCatching {
+                                                    val r = vm.bridge.post("/api/models/gguf/install", JSONObject().put("repo", name))
+                                                    jobText = if (r.optBoolean("ok")) "Serveroppsett startet" else r.optString("error")
+                                                }.onFailure { jobText = it.message ?: "Feil" }
+                                            }
+                                        }
                                     }, shape = RoundedCornerShape(7.dp), color = theme.raised) {
                                         Text(if (installable) t("Last ned", "Download") else t("Server", "Server"),
                                             color = theme.muted, fontSize = 11.sp,
@@ -317,6 +325,30 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                             }
                         }
                     }
+                    Text(
+                        t("Mangler llama.cpp? Installer den her", "Missing llama.cpp? Install it here"),
+                        color = theme.brand,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable {
+                            jobText = "Laster ned llama.cpp …"
+                            scope.launch {
+                                runCatching {
+                                    val r = vm.bridge.post("/api/llama/install", JSONObject())
+                                    val id = r.optString("id")
+                                    while (true) {
+                                        kotlinx.coroutines.delay(2000)
+                                        val st = vm.bridge.get("/api/models/job", mapOf("id" to id)).optJSONObject("job") ?: break
+                                        jobText = when (st.optString("state")) {
+                                            "done" -> "llama.cpp installert: " + st.optString("path")
+                                            "failed" -> st.optString("error").ifBlank { "Installasjon feilet" }
+                                            else -> "Laster ned llama.cpp … " + st.optInt("percent") + " %"
+                                        }
+                                        if (st.optString("state") != "running") break
+                                    }
+                                }.onFailure { jobText = it.message ?: "Installasjon feilet" }
+                            }
+                        }.padding(vertical = 4.dp),
+                    )
                     if (results.isNotEmpty()) {
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 180.dp)) {
                             items(results) { (name, installable) ->
@@ -328,7 +360,25 @@ fun ModelsDialog(vm: ChatViewModel, onClose: () -> Unit) {
                                                 pullName = name
                                                 pull()
                                             } else {
-                                                jobText = "GGUF fra Hugging Face: serveroppsett kommer i neste steg."
+                                                jobText = "Starter serveroppsett …"
+                                                scope.launch {
+                                                    runCatching {
+                                                        val r = vm.bridge.post("/api/models/gguf/install", JSONObject().put("repo", name))
+                                                        if (!r.optBoolean("ok")) { jobText = r.optString("error"); return@runCatching }
+                                                        val id = r.optString("id")
+                                                        while (true) {
+                                                            kotlinx.coroutines.delay(1500)
+                                                            val st = vm.bridge.get("/api/models/job", mapOf("id" to id)).optJSONObject("job") ?: break
+                                                            jobText = when (st.optString("state")) {
+                                                                "done" -> "Server klar: " + st.optString("name")
+                                                                "failed" -> st.optString("error").ifBlank { "Serveroppsett feilet" }
+                                                                else -> "Laster ned GGUF … " + st.optInt("percent") + " %"
+                                                            }
+                                                            if (st.optString("state") != "running") break
+                                                        }
+                                                        refresh()
+                                                    }.onFailure { jobText = it.message ?: "Serveroppsett feilet" }
+                                                }
                                             }
                                         },
                                         shape = RoundedCornerShape(7.dp), color = theme.raised,
