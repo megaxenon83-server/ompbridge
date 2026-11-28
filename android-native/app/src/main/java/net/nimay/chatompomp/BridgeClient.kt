@@ -80,6 +80,10 @@ class BridgeClient(private val context: Context) {
 
     fun saveChatLight(value: Boolean) { prefs.edit().putBoolean("chatLight", value).apply() }
 
+    fun loadCopyTarget(): String = prefs.getString("copyTo", "") ?: ""
+
+    fun saveCopyTarget(value: String) { prefs.edit().putString("copyTo", value).apply() }
+
     fun seenCount(file: String): Int = prefs.getInt("seen:" + file, -1)
 
     fun markSeen(file: String, count: Int) { prefs.edit().putInt("seen:" + file, count).apply() }

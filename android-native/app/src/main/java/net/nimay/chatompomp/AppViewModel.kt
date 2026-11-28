@@ -63,6 +63,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var fsFile by mutableStateOf<FileContent?>(null)
         private set
+    var fsJobRunning by mutableStateOf(false)
+        private set
+    var fsJobText by mutableStateOf("")
+        private set
+    var fsJobPercent by mutableStateOf(-1)
+        private set
+    private var activeFsJobId = ""
     var gitStatus by mutableStateOf<JSONObject?>(null)
         private set
     var gitLog by mutableStateOf<List<JSONObject>>(emptyList())
@@ -1086,6 +1093,91 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 loadFs(fsPath)
             }.onFailure { error = it.message ?: "Kunne ikke opprette mappen." }
         }
+    }
+
+    // ------------------------------------------------------------ filjobber
+
+    /** Kopierer en fil/mappe til [toDir] via bridgens jobb-API og følger fremdriften. */
+    fun copyEntry(from: String, toDir: String) {
+        if (from.isBlank() || toDir.isBlank() || fsJobRunning) return
+        fsJobRunning = true
+        fsJobText = "Starter kopiering …"
+        fsJobPercent = -1
+        bridge.saveCopyTarget(toDir)
+        val name = java.io.File(from).name
+        if (name.isBlank()) return
+        val target = toDir.trimEnd('\\', '/') + "\\" + name
+        viewModelScope.launch {
+            runCatching {
+                val data = bridge.post("/api/fs/copy", JSONObject().apply {
+                    put("from", from)
+                    put("to", target)
+                })
+                val id = data.optString("id")
+                require(id.isNotBlank()) { "Bridgen startet ingen kopijobb." }
+                activeFsJobId = id
+                pollFsJob(id)
+            }.onFailure {
+                fsJobRunning = false
+                fsJobText = ""
+                error = it.message ?: "Kunne ikke kopiere."
+            }
+        }
+    }
+
+    private suspend fun pollFsJob(id: String) {
+        while (true) {
+            val data = runCatching { bridge.post("/api/fs/job", JSONObject().apply { put("id", id) }) }.getOrNull()
+                ?: break
+            val job = data.optJSONObject("job") ?: break
+            val finished = job.optBoolean("finished")
+            val jobError = job.optString("error")
+            val stage = job.optString("stage").ifBlank {
+                when {
+                    !finished -> "running"
+                    jobError.isNotBlank() -> "error"
+                    else -> "done"
+                }
+            }
+            val bytes = job.optLong("bytes")
+            val total = job.optLong("total")
+            fsJobPercent = if (total > 0) ((bytes * 100) / total).toInt().coerceIn(0, 100) else -1
+            fsJobText = when {
+                stage == "running" && total > 0 -> "Kopierer ${fsSize(bytes)} av ${fsSize(total)}"
+                stage == "running" -> "Kopierer …"
+                stage == "done" -> "Kopiert ${fsSize(total.coerceAtLeast(bytes))}"
+                stage == "cancelled" -> "Kopieringen ble stoppet"
+                stage == "error" -> "Kopieringen feilet"
+                else -> fsJobText
+            }
+            if (stage == "done" || stage == "cancelled" || stage == "error" || job.optBoolean("finished")) {
+                fsJobRunning = false
+                if (stage == "error") error = job.optString("error").ifBlank { "Kopieringen feilet." }
+                if (stage == "done") loadFs(fsPath)
+                kotlinx.coroutines.delay(2200)
+                if (!fsJobRunning) fsJobText = ""
+                break
+            }
+            kotlinx.coroutines.delay(300)
+        }
+    }
+
+    fun cancelFsJob() {
+        val id = activeFsJobId
+        if (id.isBlank()) return
+        fsJobText = "Stopper …"
+        viewModelScope.launch {
+            runCatching { bridge.post("/api/fs/job", JSONObject().apply { put("id", id); put("action", "cancel") }) }
+        }
+    }
+
+    fun lastCopyTarget(): String = bridge.loadCopyTarget()
+
+    private fun fsSize(bytes: Long): String = when {
+        bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
+        bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
+        bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f kB", bytes / 1024.0)
+        else -> "$bytes B"
     }
 
     fun terminalStart() {

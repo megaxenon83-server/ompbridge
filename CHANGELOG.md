@@ -1,4 +1,13 @@
-# Changelog
+## Bridge 2.10.4 / Desktop 0.9.17 / Android 1.0.25 — Bolk 2: filkopiering
+
+- Bridge: kopiering av enkeltfiler virker nå (målet ble alltid laget som mappe), og
+  strømmen avsluttes skikkelig, så filer ikke blir 0 byte. Enkeltfiler rapporterer
+  total størrelse, så fremdriften kan vises i prosent.
+- Desktop: «Kopier hit» og «Kopier til …» i Filer, med levende fremdrift, avbryt og
+  oppdatert filliste når jobben er ferdig.
+- Desktop: filradenes «…»-meny vises nå alltid, og sti-dialogene tar fokus og
+  bekreftes med Enter.
+- Android: samme kopiering i filvisningen, med fremdrift, avbryt og oppdatert liste.
 
 ## Bridge 2.10.3 / Desktop 0.9.16 / Android 1.0.24 — Bolk 1: arbeidsmodus i Desktop
 

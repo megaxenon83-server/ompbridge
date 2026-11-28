@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.10.3";
+const VERSION = "2.10.4";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -2103,31 +2103,40 @@ const fsJobs = new Map();
 function byteTask(from, to, onProgress, cancelled) {
   const isCancelled = typeof cancelled === "function" ? cancelled : () => false;
   return new Promise((resolve, reject) => {
-    let bytes = onProgress(0, 0);
+    let bytes = 0;
+    let settled = false;
     const read = fs.createReadStream(from, { highWaterMark: 1024 * 1024 });
     const write = fs.createWriteStream(to);
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      read.destroy();
+      write.destroy();
+      reject(error);
+    };
     read.on("data", (chunk) => {
       // A cancel request must stop the copy, not just announce it.
-      if (isCancelled()) {
-        read.destroy();
-        write.destroy();
-        reject(new Error("Avbrutt"));
-        return;
-      }
-      write.write(chunk);
+      if (isCancelled()) return fail(new Error("Avbrutt"));
       bytes += chunk.length;
       onProgress(bytes, from);
     });
-    read.on("error", reject);
-    write.on("error", reject);
-    write.on("finish", resolve);
+    read.on("error", fail);
+    write.on("error", fail);
+    write.on("finish", () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    });
+    read.pipe(write);
   });
 }
 
 async function copyRecursiveFs(from, to, progress, cancelled) {
   const stat = fs.statSync(from);
   if (!stat.isDirectory()) {
-    return byteTask(from, to, (bytes) => progress(0, bytes), cancelled);
+    // En enkeltfil rapporterer total = filstørrelse, så prosent kan vises.
+    const size = stat.size;
+    return byteTask(from, to, (bytes) => progress(size, bytes), cancelled);
   }
   fs.mkdirSync(to, { recursive: true });
   const stack = [[from, to]];
@@ -2180,7 +2189,7 @@ function runFsJob(id) {
         job.finished = true; job.done = job.total || job.done;
         broadcastFsJob(job, "done");
         // A cancelled move must never delete the source.
-        if (job.op === "move" && fs.existsSync(path.join(job.to, path.basename(job.from)))) {
+        if (job.op === "move" && fs.existsSync(job.to)) {
           fs.rmSync(job.from, { recursive: true, force: true });
         }
       })
@@ -2193,6 +2202,8 @@ function runFsJob(id) {
 }
 
 function broadcastFsJob(job, stage) {
+  // Statusen lagres på jobben slik at POST /api/fs/job kan svare med den også.
+  job.stage = stage;
   globalBroadcast({
     type: "fs_job",
     id: job.id,
@@ -5735,11 +5746,18 @@ async function handle(req, res) {
         if (!path.isAbsolute(from) || !path.isAbsolute(to)) return json(res, 400, { error: "Kun absolutte stier" });
         if (from === to) return json(res, 400, { error: "Kilde og mÃ¥l er identisk" });
         if (!fs.existsSync(from)) return json(res, 404, { error: `Fant ikke ${from}` });
-        fs.mkdirSync(to, { recursive: true });
+        // `to` kan være en mappe (kopier inn i den) eller en full målsti.
+        let target = to;
+        if (fs.existsSync(to) && fs.statSync(to).isDirectory()) {
+          target = path.join(to, path.basename(from));
+        }
+        if (from === target) return json(res, 400, { error: "Kilde og mål er identisk" });
+        if (fs.existsSync(target)) return json(res, 409, { error: `Finnes allerede: ${target}` });
+        if (fs.statSync(from).isDirectory()) fs.mkdirSync(target, { recursive: true });
         const id = crypto.randomBytes(6).toString("hex");
-        fsJobs.set(id, { id, op, from, to, bytes: 0, total: 0, done: 0, error: "", started: Date.now() });
+        fsJobs.set(id, { id, op, from, to: target, bytes: 0, total: 0, done: 0, error: "", started: Date.now() });
         runFsJob(id);
-        return json(res, 200, { ok: true, id, op, from, to });
+        return json(res, 200, { ok: true, id, op, from, to: target });
       }
 
       case "POST /api/fs/job": {

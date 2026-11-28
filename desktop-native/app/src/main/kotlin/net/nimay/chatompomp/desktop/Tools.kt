@@ -56,6 +56,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -168,6 +170,36 @@ fun ToolBanner(text: String, error: Boolean, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * One-line path field that takes focus on open and runs [onSubmit] on Enter, so
+ * "Ga til" and the copy dialogs can be driven without reaching for the mouse.
+ */
+@Composable
+private fun PathField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    onSubmit: () -> Unit,
+    placeholder: String? = null,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = placeholder?.let { text -> { Text(text) } },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).onPreviewKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
+                onSubmit()
+                true
+            } else {
+                false
+            }
+        },
+    )
+}
 private fun humanSize(bytes: Long): String = when {
     bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
     bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024))
@@ -198,6 +230,8 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<FsEntry?>(null) }
     var deleteTarget by remember { mutableStateOf<FsEntry?>(null) }
+    var showCopyHere by remember { mutableStateOf(false) }
+    var copyTarget by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (vm.fsPath.isBlank() && vm.fsEntries.isEmpty() && vm.fsRoots.isEmpty() && vm.fsFile == null) {
@@ -231,6 +265,7 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 if (file != null) {
                     if (editing == null) {
                         TextButton(onClick = { vm.startEditing() }) { Text(t("Rediger", "Edit")) }
+                        TextButton(onClick = { copyTarget = file.path }) { Text(t("Kopier til …", "Copy to …")) }
                         TextButton(onClick = { deleteTarget = file.toFsEntry() }) {
                             Text(t("Slett", "Delete"), color = MaterialTheme.colorScheme.error)
                         }
@@ -239,6 +274,9 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
                         TextButton(onClick = { vm.cancelEditing() }) { Text(t("Avbryt", "Cancel")) }
                     }
                 } else {
+                    TextButton(onClick = { showCopyHere = true }, enabled = vm.fsPath.isNotBlank()) {
+                        Text(t("Kopier hit", "Copy here"))
+                    }
                     TextButton(onClick = { showGoTo = true }) { Text(t("Gå til", "Go to")) }
                     TextButton(onClick = { showMkdir = true }, enabled = vm.fsPath.isNotBlank()) {
                         Text(t("Ny mappe", "New folder"))
@@ -253,6 +291,36 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
 
         if (vm.fsError.isNotBlank()) ToolBanner(vm.fsError, error = true) { vm.dismissFsError() }
         if (vm.fsNotice.isNotBlank()) ToolBanner(vm.fsNotice, error = false) { vm.dismissFsNotice() }
+
+        if (vm.fsJobRunning || vm.fsJobText.isNotBlank()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (vm.fsJobRunning) {
+                    CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(vm.fsJobText, style = MaterialTheme.typography.labelSmall)
+                    if (vm.fsJobPercent in 0..100) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(
+                            Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth(vm.fsJobPercent / 100f).height(3.dp)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
+                    }
+                }
+                if (vm.fsJobRunning) {
+                    TextButton(onClick = { vm.cancelFsJob() }) { Text(t("Avbryt", "Cancel")) }
+                }
+            }
+        }
 
         when {
             editing != null -> FileEditor(value = editing, onValueChange = { vm.updateEditing(it) })
@@ -312,6 +380,7 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
                                 onMenu = { menuFor = it },
                                 onRename = { renameTarget = it },
                                 onDelete = { deleteTarget = it },
+                                onCopy = { copyTarget = it.path },
                             )
                         }
                     }
@@ -327,12 +396,12 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(t("Gå til mappe", "Go to folder")) },
             text = {
-                OutlinedTextField(
+                PathField(
                     value = path,
                     onValueChange = { path = it },
-                    label = { Text(t("Sti", "Path")) },
-                    placeholder = { Text("C:\\Prosjekter\\…") },
-                    singleLine = true,
+                    label = t("Sti", "Path"),
+                    placeholder = "C:\\Prosjekter\\…",
+                    onSubmit = { if (path.isNotBlank()) { vm.loadFs(path.trim()); showGoTo = false } },
                 )
             },
             confirmButton = {
@@ -342,6 +411,80 @@ fun FilesScreen(vm: ChatViewModel, onBack: () -> Unit) {
                 ) { Text(t("Åpne", "Open")) }
             },
             dismissButton = { TextButton(onClick = { showGoTo = false }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+
+    if (showCopyHere) {
+        var source by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCopyHere = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(t("Kopier hit", "Copy here")) },
+            text = {
+                Column {
+                    Muted(t("Til: ", "To: ") + vm.fsPath)
+                    PathField(
+                        value = source,
+                        onValueChange = { source = it },
+                        label = t("Kilde (fil eller mappe)", "Source (file or folder)"),
+                        placeholder = "C:\\Prosjekter\\…",
+                        onSubmit = {
+                            if (source.isNotBlank() && vm.fsPath.isNotBlank()) {
+                                vm.copyEntry(source.trim(), vm.fsPath)
+                                showCopyHere = false
+                            }
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.copyEntry(source.trim(), vm.fsPath)
+                        showCopyHere = false
+                    },
+                    enabled = source.isNotBlank() && vm.fsPath.isNotBlank(),
+                ) { Text(t("Kopier", "Copy")) }
+            },
+            dismissButton = { TextButton(onClick = { showCopyHere = false }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+
+    copyTarget?.let { source ->
+        var destination by remember(source) {
+            mutableStateOf(vm.lastCopyTarget().ifBlank { vm.fsPath })
+        }
+        AlertDialog(
+            onDismissRequest = { copyTarget = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(t("Kopier til …", "Copy to …")) },
+            text = {
+                Column {
+                    Muted(source)
+                    PathField(
+                        value = destination,
+                        onValueChange = { destination = it },
+                        label = t("Målmappe", "Destination folder"),
+                        placeholder = "C:\\Prosjekter\\…",
+                        onSubmit = {
+                            if (destination.isNotBlank()) {
+                                vm.copyEntry(source, destination.trim())
+                                copyTarget = null
+                            }
+                        },
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.copyEntry(source, destination.trim())
+                        copyTarget = null
+                    },
+                    enabled = destination.isNotBlank(),
+                ) { Text(t("Kopier", "Copy")) }
+            },
+            dismissButton = { TextButton(onClick = { copyTarget = null }) { Text(t("Avbryt", "Cancel")) } },
         )
     }
 
@@ -431,6 +574,7 @@ private fun FileRow(
     onMenu: (String?) -> Unit,
     onRename: (FsEntry) -> Unit,
     onDelete: (FsEntry) -> Unit,
+    onCopy: (FsEntry) -> Unit = {},
 ) {
     Row(
         Modifier.fillMaxWidth()
@@ -455,8 +599,7 @@ private fun FileRow(
                 maxLines = 1,
             )
         }
-        if (menuFor != null) {
-            Box {
+        Box {
                 IconButton(onClick = { onMenu(entry.path) }) {
                     Icon(
                         Icons.Filled.MoreVert,
@@ -467,6 +610,10 @@ private fun FileRow(
                 }
                 DropdownMenu(expanded = menuFor == entry.path, onDismissRequest = { onMenu(null) }) {
                     DropdownMenuItem(
+                        text = { Text(t("Kopier til …", "Copy to …")) },
+                        onClick = { onCopy(entry); onMenu(null) },
+                    )
+                    DropdownMenuItem(
                         text = { Text(t("Endre navn", "Rename")) },
                         onClick = { onRename(entry); onMenu(null) },
                     )
@@ -476,9 +623,6 @@ private fun FileRow(
                     )
                 }
             }
-        } else {
-            Spacer(Modifier.width(8.dp))
-        }
     }
 }
 

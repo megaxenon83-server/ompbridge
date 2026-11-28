@@ -1,7 +1,9 @@
 package net.nimay.chatompomp
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
@@ -40,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -71,6 +75,43 @@ private fun SectionTitle(text: String) {
     )
 }
 
+/**
+ * Fremdrift for en kopieringsjobb (POST /api/fs/copy → POST /api/fs/job).
+ * Vises over fillisten og i filvisningen, med avbryt så lenge jobben ruller.
+ */
+@Composable
+private fun FsJobRow(vm: AppViewModel) {
+    if (!vm.fsJobRunning && vm.fsJobText.isBlank()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (vm.fsJobRunning) {
+                CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                vm.fsJobText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (vm.fsJobRunning) {
+                TextButton(onClick = { vm.cancelFsJob() }) { Text(t("Avbryt", "Cancel")) }
+            }
+        }
+        if (vm.fsJobPercent in 0..100) {
+            Box(
+                Modifier.fillMaxWidth().padding(top = 4.dp).height(3.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(vm.fsJobPercent / 100f).height(3.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
 @Composable
 private fun Muted(text: String) {
     Text(
@@ -95,6 +136,8 @@ fun FilesScreen(vm: AppViewModel, onBack: () -> Unit) {
     val file = vm.fsFile
     val editing = vm.editingContent
     var showMkdir by remember { mutableStateOf(false) }
+    var showCopyHere by remember { mutableStateOf(false) }
+    var copySource by remember { mutableStateOf<String?>(null) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -112,12 +155,16 @@ fun FilesScreen(vm: AppViewModel, onBack: () -> Unit) {
                     if (file != null) {
                         if (editing == null) {
                             TextButton(onClick = { vm.startEditing(file.path) }) { Text(t("Rediger", "Edit")) }
+                            TextButton(onClick = { copySource = file.path }) { Text(t("Kopier til …", "Copy to …")) }
                         } else {
                             TextButton(onClick = { vm.saveFile(file.path, editing) }) { Text(t("Lagre", "Save")) }
                             TextButton(onClick = { vm.stopEditing() }) { Text(t("Avbryt", "Cancel")) }
                         }
                         TextButton(onClick = { vm.deleteEntry(file.path); vm.closeFile() }) { Text(t("Slett", "Delete")) }
                     } else {
+                        TextButton(onClick = { showCopyHere = true }, enabled = vm.fsPath.isNotBlank()) {
+                            Text(t("Kopier hit", "Copy here"))
+                        }
                         TextButton(onClick = { showMkdir = true }) { Text(t("Ny mappe", "New folder")) }
                         IconButton(onClick = { vm.loadFs(vm.fsPath) }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Oppdater")
@@ -138,12 +185,14 @@ fun FilesScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
             ) {
+                item { FsJobRow(vm) }
                 item {
                     Text(file.content, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onBackground)
                 }
             }
             else -> Column(Modifier.padding(padding).fillMaxSize()) {
+                FsJobRow(vm)
                 Text(
                     vm.fsPath,
                     style = MaterialTheme.typography.labelSmall,
@@ -175,6 +224,68 @@ fun FilesScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
         }
     }
+    if (showCopyHere) {
+        var source by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showCopyHere = false },
+            title = { Text(t("Kopier hit", "Copy here")) },
+            text = {
+                Column {
+                    Muted(t("Til: ", "To: ") + vm.fsPath)
+                    OutlinedTextField(
+                        value = source,
+                        onValueChange = { source = it },
+                        label = { Text(t("Kilde (fil eller mappe)", "Source (file or folder)")) },
+                        placeholder = { Text("C:\\…") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.copyEntry(source.trim(), vm.fsPath)
+                        showCopyHere = false
+                    },
+                    enabled = source.isNotBlank() && vm.fsPath.isNotBlank(),
+                ) { Text(t("Kopier", "Copy")) }
+            },
+            dismissButton = { TextButton(onClick = { showCopyHere = false }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+
+    copySource?.let { source ->
+        var destination by remember(source) {
+            mutableStateOf(vm.lastCopyTarget().ifBlank { vm.fsPath })
+        }
+        AlertDialog(
+            onDismissRequest = { copySource = null },
+            title = { Text(t("Kopier til …", "Copy to …")) },
+            text = {
+                Column {
+                    Muted(source)
+                    OutlinedTextField(
+                        value = destination,
+                        onValueChange = { destination = it },
+                        label = { Text(t("Målmappe", "Destination folder")) },
+                        placeholder = { Text("C:\\…") },
+                        singleLine = true,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.copyEntry(source, destination.trim())
+                        copySource = null
+                    },
+                    enabled = destination.isNotBlank(),
+                ) { Text(t("Kopier", "Copy")) }
+            },
+            dismissButton = { TextButton(onClick = { copySource = null }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+
     if (showMkdir && vm.fsPath.isNotBlank()) {
         var name by remember { mutableStateOf("") }
         AlertDialog(
