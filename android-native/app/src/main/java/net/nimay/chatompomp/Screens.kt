@@ -634,6 +634,9 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(vm.error, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodySmall)
+                    if (vm.error.contains("lokal modell jobber", ignoreCase = true)) {
+                        TextButton(onClick = { vm.releaseGpu() }) { Text("Frigjør") }
+                    }
                     TextButton(onClick = { vm.dismissError() }) { Text("Lukk") }
                 }
             }

@@ -372,6 +372,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Free a GPU lease left behind by a hung or foreign local run. */
+    fun releaseGpu() {
+        viewModelScope.launch {
+            runCatching {
+                bridge.post("/api/local/gpu/release", JSONObject())
+                error = ""
+                noticeText = tr("GPU frigjort. Du kan bytte modell nå.", "GPU released. You can switch models now.")
+            }.onFailure { error = it.message ?: "Kunne ikke frigjøre GPU-en." }
+        }
+    }
+
     fun chooseModel(provider: String, modelId: String, name: String) {
         if (activeCwd.isBlank()) return
         viewModelScope.launch {
