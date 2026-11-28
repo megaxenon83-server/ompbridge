@@ -10,16 +10,22 @@
 - Android: modellvalg i leverandørkortet er tekstknapper med 48dp trefflate i stedet for
   små chips.
 
+## Bridge 2.10.7 / Desktop 0.9.20 / Android 1.0.28 — Bolk 5: meldingskort og diff
+
 - Desktop: verktøykort med kommando og resultat i egne blokker, statusprikk og hover.
   Resultatet pakkes ut av JSON, så man ser kommandoutskriften i stedet for rå JSON.
 - Desktop: diff-rendering med grønne tillegg, røde slettinger og dempede hunk-hoder.
 - Desktop: resonneringsraden er en rolig, kollapset linje med venstre regel i stedet for
   et kort; brukerboblen bruker skallets raised-tone.
 
+## Bridge 2.10.6 / Desktop 0.9.19 / Android 1.0.27 — Bolk 4: verktøyskjermene i samme tone
+
 - Desktop: felles verktøylinje uten egen bakgrunn og uten harde skiller — tilbakepilen har
   hover, tittelen bruker appens blekk- og dempede farger, og underteksten er lik skallet.
 - Desktop: Material-formene (felt, knapper, kort, menyer) følger skallets radius-skala.
 - Desktop: filradene har avrundet hover-tone og «…»-menyen er alltid synlig.
+
+## Bridge 2.10.5 / Desktop 0.9.18 / Android 1.0.26 — Bolk 3: leverandører og modeller i Android
 
 - Android: «Modeller og nøkler» viser hele leverandørkatalogen fra bridgen, med status
   (lokal / konfigurert / ikke konfigurert), API-nøkkel, base-URL og modell.
@@ -28,6 +34,8 @@
   modeller lastes ned med levende fremdrift (prosent og status).
 - Android: lazy-lister fikk unike nøkler, så skjermen ikke krasjer når en leverandør og
   en lokal modell har samme navn.
+
+## Bridge 2.10.4 / Desktop 0.9.17 / Android 1.0.25 — Bolk 2: filkopiering
 
 - Bridge: kopiering av enkeltfiler virker nå (målet ble alltid laget som mappe), og
   strømmen avsluttes skikkelig, så filer ikke blir 0 byte. Enkeltfiler rapporterer
