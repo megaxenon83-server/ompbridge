@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.11.3";
+const VERSION = "2.11.4";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1222,6 +1222,14 @@ class OmpRuntime {
       this.modelPhase = null;
       this.startModelMetrics();
     }
+    if (["error", "stream_stalled", "stream_error", "prompt_error"].includes(frame.type)) {
+      // The engine has given up on the turn; do not keep the session locked.
+      this.working = false;
+      this.stopModelMetrics();
+      releaseRuntimeGpu(this);
+      this.promptTiming = null;
+      finishTurn(this);
+    }
     if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
       this.working = false;
       this.clientMessageId = undefined;
@@ -1949,6 +1957,28 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
     runtime.modelPreparation = undefined;
     if (preparation.cancelled) throw new Error("Oppgaven ble avbrutt.");
   }
+}
+
+/** A turn that stops producing frames must not lock the session forever. */
+function startTurnWatchdog() {
+  const timer = setInterval(() => {
+    for (const [, runtime] of runtimes) {
+      if (!runtime.working) continue;
+      const idle = Date.now() - (runtime.lastActivityAt || runtime.lastUsed || 0);
+      if (idle < 90000) continue;
+      log("warn", `Turn uten aktivitet i ${Math.round(idle / 1000)} s — frigjør ${runtime.cwd}.`);
+      runtime.working = false;
+      if (runtime.state?.isStreaming) runtime.state.isStreaming = false;
+      try { runtime.stopModelMetrics?.(); } catch {}
+      releaseRuntimeGpu(runtime);
+      try { finishTurn(runtime); } catch {}
+      runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile, idleMs: idle });
+      runtime.broadcast({ type: "state", cwd: runtime.cwd, state: publicState(runtime.state) });
+      runtime.refreshState?.().catch(() => {});
+    }
+  }, 15000);
+  if (timer.unref) timer.unref();
+  return timer;
 }
 
 function releaseRuntimeGpu(runtime) {
@@ -6235,7 +6265,8 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   // Seed the model-server registry once, so local models can be started and
   // switched without the user hand-writing managed-servers.json.
   try { localModels.ensureDefaultServers()
-  localModels.startGpuWatchdog?.((level, message) => log(level, message)); } catch (error) { log("warn", "server registry: " + error.message); }
+  localModels.startGpuWatchdog?.((level, message) => log(level, message))
+  startTurnWatchdog(); } catch (error) { log("warn", "server registry: " + error.message); }
   // PID file so the installer can stop exactly this bridge on upgrade/uninstall
   // (paths may be short 8.3 forms, which makes command-line matching unreliable).
   try {

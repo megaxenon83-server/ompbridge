@@ -93,6 +93,7 @@ class ChatViewModel {
     var thinkingLevels by mutableStateOf<List<String>>(emptyList())
         private set
     var thinkingLevel by mutableStateOf("")
+    var compacting by mutableStateOf(false)
         private set
 
     /**
@@ -245,7 +246,10 @@ class ChatViewModel {
         scope.launch {
             runCatching {
                 bridge.post("/api/local/gpu/release")
-                error = "GPU frigjort. Du kan bytte modell nå."
+                clearError()
+                modelSwitchText = "GPU frigjort"
+                modelSwitchPercent = 100
+                modelSwitchUntil = System.currentTimeMillis() + 2500
             }.onFailure { error = it.message ?: "Kunne ikke frigjøre GPU-en." }
         }
     }
@@ -544,6 +548,10 @@ class ChatViewModel {
                     detail.isNotBlank() -> detail
                     else -> "Klargjør $label …"
                 }
+            }
+            "turn_stalled" -> {
+                busy = false
+                error = "Forrige svar stoppet – klar for nytt forsøk."
             }
             "message_delta" -> {
                 val delta = frame.optString("delta")

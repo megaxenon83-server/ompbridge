@@ -115,6 +115,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var thinkingLevels by mutableStateOf<List<String>>(emptyList())
         private set
     var thinkingLevel by mutableStateOf("")
+    var compacting by mutableStateOf(false)
+    var gpuReleaseState by mutableStateOf("")
         private set
 
     // Chat / Plan / Bygg — samme bridge-profil (chatProfile) som Desktop bruker.
@@ -374,12 +376,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Free a GPU lease left behind by a hung or foreign local run. */
     fun releaseGpu() {
+        if (gpuReleaseState == "busy") return
+        gpuReleaseState = "busy"
         viewModelScope.launch {
             runCatching {
-                bridge.post("/api/local/gpu/release", JSONObject())
+                val data = bridge.post("/api/local/gpu/release", JSONObject())
+                val lease = data.optJSONObject("lease")
+                val model = lease?.optString("model").orEmpty()
                 error = ""
-                noticeText = tr("GPU frigjort. Du kan bytte modell nå.", "GPU released. You can switch models now.")
-            }.onFailure { error = it.message ?: "Kunne ikke frigjøre GPU-en." }
+                noticeText = if (model.isNotBlank()) {
+                    tr("GPU frigjort – $model er avlastet. Du kan bytte modell nå.",
+                       "GPU released – $model was unloaded. You can switch models now.")
+                } else {
+                    tr("GPU frigjort. Du kan bytte modell nå.", "GPU released. You can switch models now.")
+                }
+                gpuReleaseState = "ok"
+            }.onFailure {
+                gpuReleaseState = "error"
+                error = it.message ?: "Kunne ikke frigjøre GPU-en."
+            }
         }
     }
 
@@ -536,12 +551,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "hello", "state" -> {
                 frame.optString("version").takeIf { it.isNotBlank() }?.let { bridgeVersion = it }
                 val state = frame.optJSONObject("state") ?: return
+                val compactingNow = state.optBoolean("isCompacting")
+                compacting = compactingNow
                 stream = StreamState(
-                    active = state.optBoolean("isStreaming"),
-                    phase = stream.phase,
+                    active = state.optBoolean("isStreaming") || compactingNow,
+                    phase = if (compactingNow) "Komprimerer kontekst …" else stream.phase,
                     tokensPerSecond = state.optDouble("tokensPerSecond", 0.0),
                 )
-                busy = state.optBoolean("isStreaming")
+                busy = state.optBoolean("isStreaming") || compactingNow
                 state.optString("thinkingLevel").takeIf { it.isNotBlank() }?.let { stateThinkingLevel = it }
                 state.optJSONObject("contextUsage")?.let { usage ->
                     contextTokens = usage.optInt("tokens", 0)
@@ -555,6 +572,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     model?.optString("name")?.takeIf { it.isNotBlank() }?.let { activeModelName = it }
                     syncThinking(provider, modelId)
                 }            }
+            "turn_stalled" -> {
+                busy = false
+                stream = StreamState()
+                error = tr("Forrige svar stoppet – klar for nytt forsøk.", "The previous answer stalled – ready to retry.")
+            }
             "message_start" -> {
                 if (frame.optString("role") == "assistant" || frame.optJSONObject("message")?.optString("role") == "assistant") {
                     streamingId = frame.optString("messageId")
@@ -796,10 +818,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         stream = StreamState(active = true, phase = "Klargjør OMP")
         viewModelScope.launch {
             kotlinx.coroutines.delay(45_000)
-            if (busy && stream.active && streamingId.isBlank() && stream.phase == "Klargjør OMP") {
-                error = "OMP svarte ikke. Prøv igjen, eller sjekk at bridgen kjører."
-                busy = false
-                stream = StreamState()
+            if (stream.active && streamingId.isBlank() &&
+                (stream.phase == "Klargjør OMP" || stream.phase.startsWith("Komprimerer"))) {
+                error = "OMP jobber fortsatt — konteksten komprimeres. Trykk stopp for å avbryte."
             }
         }
         viewModelScope.launch {
