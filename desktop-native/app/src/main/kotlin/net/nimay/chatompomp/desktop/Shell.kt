@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import java.awt.Cursor
@@ -261,6 +264,13 @@ private fun WindowButton(
         Icon(icon, contentDescription = label, tint = theme.muted, modifier = Modifier.size(14.dp))
     }
 }
+/** Hover support for the sidebar rows: the same elevated tone on every row. */
+@Composable
+private fun rowHover(): MutableInteractionSource {
+    val source = remember { MutableInteractionSource() }
+    return source
+}
+
 // ----------------------------------------------------------------- sidebar
 
 @Composable
@@ -368,11 +378,13 @@ private fun SectionLabel(label: String, theme: ThemeSpec) {
 @Composable
 private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
     val theme = vm.theme
+    val hoverSource = rowHover()
+    val hovered by hoverSource.collectIsHoveredAsState()
     val active = project.path == vm.activeCwd
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(if (active) theme.raised else Color.Transparent)
+            .background(when { active -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
             .clickable { vm.newSession(project.path) }
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -396,11 +408,13 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
 @Composable
 private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean) {
     val theme = vm.theme
+    val hoverSource = rowHover()
+    val hovered by hoverSource.collectIsHoveredAsState()
     val unread = vm.isUnread(session)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(if (active) theme.raised else Color.Transparent)
+            .background(when { active -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
             .clickable { vm.openSession(session) }
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -457,10 +471,12 @@ private fun SidebarFooter(
 
 @Composable
 private fun FooterRow(theme: ThemeSpec, label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+    val hoverSource = rowHover()
+    val hovered by hoverSource.collectIsHoveredAsState()
     Row(
         Modifier.fillMaxWidth().height(30.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) theme.raised else Color.Transparent)
+            .background(when { selected -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
