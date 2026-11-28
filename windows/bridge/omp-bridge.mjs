@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.12.1";
+const VERSION = "2.12.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4667,20 +4667,21 @@ async function handle(req, res) {
           const gpu = machineResources?.gpu?.() || machineResources?.readGpu?.() || null;
           vramMb = Number(gpu?.vramTotalMb || gpu?.totalMb || 0);
         } catch {}
+        const searchTerm = wantsCoding ? "coder" : wantsVision ? "vision" : wantsChat ? "chat" : query;
         const results = [];
         const pushUnique = (name, source, installable, tags) => {
           if (!name || results.some(r => r.name === name)) return;
           results.push({ name, source, installable, tags: tags || [] });
         };
         try {
-          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(8000) });
+          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(searchTerm), { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const html = await resp.text();
             for (const m of html.matchAll(/href="\/library\/([a-z0-9._-]+)"/gi)) pushUnique(m[1], "ollama", true, []);
           }
         } catch {}
         try {
-          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(query) +
+          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(searchTerm) +
             "&limit=10&sort=downloads&direction=-1", { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const data = await resp.json();
@@ -4709,7 +4710,7 @@ async function handle(req, res) {
         if (!query) return json(res, 200, { ok: true, results: [] });
         const results = [];
         try {
-          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(query) +
+          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(searchTerm) +
             "&limit=12&sort=downloads&direction=-1", { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const data = await resp.json();
@@ -4726,7 +4727,7 @@ async function handle(req, res) {
           }
         } catch {}
         try {
-          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(8000) });
+          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(searchTerm), { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const html = await resp.text();
             const names = new Set();
