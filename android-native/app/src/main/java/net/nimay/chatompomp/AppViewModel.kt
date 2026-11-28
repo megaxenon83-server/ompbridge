@@ -175,6 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var modelMetrics by mutableStateOf<JSONObject?>(null)
         private set
     var modelSwitchText by mutableStateOf("")
+    var modelSwitchPercent by mutableStateOf(-1)
         private set
     var plugins by mutableStateOf<JSONObject?>(null)
         private set
@@ -626,12 +627,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "model_preparing" -> {
                 val phase = frame.optString("phase")
                 val label = frame.optString("name").ifBlank { activeModelName }
-                modelSwitchText = when (phase) {
-                    "starting" -> tr("Starter $label …", "Starting $label …")
-                    "unloading" -> tr("Frigjør VRAM …", "Freeing VRAM …")
-                    "loading" -> tr("Laster $label …", "Loading $label …")
-                    "waiting" -> tr("Venter på ledig GPU …", "Waiting for the GPU …")
-                    "ready", "failed", "cloud" -> ""
+                val detail = frame.optString("detail")
+                val percent = if (frame.has("percent") && !frame.isNull("percent")) frame.optInt("percent", -1) else -1
+                modelSwitchPercent = percent
+                modelSwitchText = when {
+                    phase == "ready" -> tr("Modell klar", "Model ready")
+                    phase == "cloud" -> tr("Skyen er klar", "Cloud ready")
+                    phase == "failed" -> tr("Kunne ikke klargjøre modellen", "Could not prepare the model")
+                    detail.isNotBlank() && percent in 0..99 -> "$detail $percent %"
+                    detail.isNotBlank() -> detail
                     else -> modelSwitchText
                 }
             }

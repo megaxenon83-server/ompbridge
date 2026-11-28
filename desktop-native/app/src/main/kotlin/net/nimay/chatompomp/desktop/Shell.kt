@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CropSquare
@@ -53,9 +54,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +67,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -77,6 +82,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -127,10 +135,9 @@ fun CodexShell(
     if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true })
     if (showTheme) ThemeDialog(vm) { showTheme = false }
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
-        Column(Modifier.fillMaxSize()) {
-            ChromeBar(theme, controls)
-            Row(Modifier.weight(1f).fillMaxWidth()) {
+    val sidebarTone = theme.sidebar
+    Box(Modifier.fillMaxSize().background(sidebarTone)) {
+        Row(Modifier.fillMaxSize()) {
             CodexSidebar(
                 vm = vm,
                 screen = screen,
@@ -139,34 +146,43 @@ fun CodexShell(
                 onSettings = { showSettings = true },
                 onPalette = { state.openPalette() },
             )
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (screen == "chat") {
-                    CodexTopBar(
-                        vm = vm,
-                        onBack = { state.go("chat") },
-                        onOpenModels = { showModel = true },
-                        onSettings = { showSettings = true },
-                        onPalette = { state.openPalette() },
-                    )
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    when (screen) {
-                        "files" -> FilesScreen(vm, onBack = { state.go("chat") })
-                        "git" -> GitScreen(vm, onBack = { state.go("chat") })
-                        "terminal" -> TerminalScreen(vm, onBack = { state.go("chat") })
-                        "devices" -> DevicesScreen(vm, onBack = { state.go("chat") })
-                        "voice" -> VoiceScreen(vm, onBack = { state.go("chat") })
-                        else -> CodexThread(vm)
+            // One rounded sheet lies on the sidebar colour: no hard vertical seam.
+            Box(
+                Modifier.weight(1f).fillMaxHeight().padding(top = 36.dp)
+                    .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp))
+                    .background(theme.background),
+            ) {
+                Column(Modifier.fillMaxSize()) {
+                    if (screen == "chat") {
+                        CodexTopBar(
+                            vm = vm,
+                            onBack = { state.go("chat") },
+                            onOpenModels = { showModel = true },
+                            onSettings = { showSettings = true },
+                            onPalette = { state.openPalette() },
+                        )
                     }
-                }
-                if (screen == "chat") {
-                    Column(Modifier.fillMaxWidth().background(theme.background)) {
-                        CodexComposer(vm, onOpenModels = { showModel = true })
-                        CodexStatusLine(vm)
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        when (screen) {
+                            "files" -> FilesScreen(vm, onBack = { state.go("chat") })
+                            "git" -> GitScreen(vm, onBack = { state.go("chat") })
+                            "terminal" -> TerminalScreen(vm, onBack = { state.go("chat") })
+                            "devices" -> DevicesScreen(vm, onBack = { state.go("chat") })
+                            "voice" -> VoiceScreen(vm, onBack = { state.go("chat") })
+                            else -> CodexThread(vm)
+                        }
+                    }
+                    if (screen == "chat") {
+                        Column(Modifier.fillMaxWidth()) {
+                            CodexComposer(vm, onOpenModels = { showModel = true })
+                            CodexStatusLine(vm)
+                        }
                     }
                 }
             }
         }
+        Box(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+            ChromeBar(theme, controls)
         }
         ResizeHandles(controls)
         if (palette) {
@@ -189,7 +205,6 @@ private fun ChromeBar(
     theme: ThemeSpec,
     controls: WindowControls,
 ) {
-    val sidebarTone = lerp(theme.background, Color.Black, 0.35f)
     Row(Modifier.fillMaxWidth().height(36.dp)) {
         Row(
             Modifier.weight(1f).fillMaxHeight().pointerInput(Unit) {
@@ -200,12 +215,12 @@ private fun ChromeBar(
             },
         ) {
             Row(
-                Modifier.width(Ui.SidebarWidth).fillMaxHeight().background(sidebarTone).padding(start = 14.dp),
+                Modifier.width(Ui.SidebarWidth).fillMaxHeight().padding(start = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("OMP", color = theme.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
             }
-            Row(Modifier.weight(1f).fillMaxHeight().background(theme.background)) { Spacer(Modifier.width(16.dp)) }
+            Spacer(Modifier.weight(1f))
         }
         WindowButton(theme, { controls.minimize() }, Icons.Filled.Remove, t("Minimer", "Minimize"))
         WindowButton(theme, { controls.toggleMaximize() }, Icons.Filled.CropSquare, t("Maksimer", "Maximize"))
@@ -256,9 +271,9 @@ private fun CodexSidebar(
     Column(
         Modifier
             .width(Ui.SidebarWidth)
-            .fillMaxHeight()
-            .background(lerp(theme.background, Color.Black, 0.35f)),
+            .fillMaxHeight(),
     ) {
+        Spacer(Modifier.height(44.dp))
         Surface(
             onClick = onNew,
             shape = RoundedCornerShape(8.dp),
@@ -406,7 +421,7 @@ private fun SidebarFooter(
         Triple("devices", t("Enheter", "Devices"), Icons.Outlined.PhoneAndroid),
         Triple("voice", t("Tale", "Voice"), Icons.Outlined.RecordVoiceOver),
     )
-    Column(Modifier.fillMaxWidth().background(lerp(theme.background, Color.Black, 0.35f)).padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().background(theme.sidebar).padding(horizontal = 8.dp, vertical = 6.dp)) {
         items.forEach { (id, label, icon) ->
             FooterRow(theme, label, icon, selected = screen == id) { onGo(if (screen == id) "chat" else id) }
         }
@@ -544,9 +559,24 @@ private fun StatusDot(theme: ThemeSpec, vm: ChatViewModel) {
 
 @Composable
 private fun CodexThread(vm: ChatViewModel) {
+    val theme = vm.theme
     val state = rememberLazyListState()
-    LaunchedEffect(vm.messages.size, vm.messages.lastOrNull()?.text?.length) {
-        if (vm.messages.isNotEmpty()) state.animateScrollToItem(vm.messages.lastIndex)
+    val scope = rememberCoroutineScope()
+    val atBottom by remember {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount == 0 || last >= info.totalItemsCount - 1
+        }
+    }
+    val lastTextLen = vm.messages.lastOrNull()?.text?.length ?: 0
+    val lastThinkLen = vm.messages.lastOrNull()?.thinking?.length ?: 0
+    LaunchedEffect(vm.messages.size, lastTextLen, lastThinkLen, vm.busy) {
+        if (vm.messages.isNotEmpty() && (vm.busy || atBottom)) {
+            // A large offset is clamped to the content end, so the tail of the streaming answer stays visible.
+            if (vm.busy) state.scrollToItem(vm.messages.lastIndex, 1_000_000)
+            else state.animateScrollToItem(vm.messages.lastIndex, 1_000_000)
+        }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (vm.messages.isEmpty()) {
@@ -559,6 +589,19 @@ private fun CodexThread(vm: ChatViewModel) {
                 contentPadding = PaddingValues(vertical = 18.dp),
             ) {
                 items(vm.messages, key = { it.id }) { entry -> MessageEntry(vm, entry) }
+            }
+            if (!atBottom && !vm.busy) {
+                Surface(
+                    onClick = { scope.launch { state.animateScrollToItem(vm.messages.lastIndex) } },
+                    shape = CircleShape,
+                    color = theme.surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, theme.border.copy(alpha = 0.6f)),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.ArrowDownward, contentDescription = t("Gå til bunn", "Jump to bottom"), tint = theme.muted, modifier = Modifier.size(16.dp))
+                    }
+                }
             }
         }
     }
@@ -575,6 +618,20 @@ private fun EmptyThread(vm: ChatViewModel) {
         Text(t("Hva bygger vi?", "What are we building?"), color = theme.ink,
             fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
+        val project = vm.activeCwd.trimEnd('\\', '/').split('\\', '/').lastOrNull().orEmpty()
+        if (project.isNotBlank()) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = theme.surface,
+                border = androidx.compose.foundation.BorderStroke(1.dp, theme.border.copy(alpha = 0.5f)),
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(project, color = theme.muted, fontSize = 12.5.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = theme.muted, modifier = Modifier.size(13.dp))
+                }
+            }
+        }
         Text(
             t("Velg en samtale i sidemenyen, eller skriv en oppgave nedenfor.",
                 "Pick a chat in the sidebar, or describe a task below."),
@@ -609,7 +666,7 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
         "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = theme.raised,
+                color = Color(0xFF141417),
                 modifier = Modifier.widthIn(max = 560.dp),
             ) {
                 Text(entry.text, color = theme.ink, style = Ui.body, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
@@ -693,6 +750,7 @@ private fun ToolEntry(theme: ThemeSpec, entry: Entry) {
 @Composable
 private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
     val theme = vm.theme
+    var composerFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Ui.ContentMax).fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
             if (vm.error.isNotBlank()) {
@@ -708,10 +766,39 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     }
                 }
             }
+            if (vm.modelSwitchText.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        vm.modelSwitchText,
+                        color = theme.brand,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (vm.modelSwitchPercent in 0..99) {
+                        Text("${vm.modelSwitchPercent} %", color = theme.muted, fontSize = 11.sp)
+                    }
+                }
+                if (vm.modelSwitchPercent in 0..99) {
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = vm.modelSwitchPercent / 100f,
+                        modifier = Modifier.fillMaxWidth().height(2.dp).padding(bottom = 6.dp),
+                        color = theme.brand,
+                        trackColor = theme.raised,
+                    )
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = theme.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, theme.border.copy(alpha = 0.45f)),
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (composerFocused) theme.brand.copy(alpha = 0.55f) else theme.border.copy(alpha = 0.45f),
+                ),
             ) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Box(Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 160.dp)) {
@@ -723,7 +810,7 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                             onValueChange = { vm.updateDraft(it) },
                             textStyle = Ui.body.copy(color = theme.ink),
                             cursorBrush = SolidColor(theme.brand),
-                            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { composerFocused = it.isFocused }.onPreviewKeyEvent { event ->
                                 if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && !event.isShiftPressed) {
                                     if (vm.busy) vm.stop() else vm.send(vm.draft)
                                     true
@@ -776,6 +863,13 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
 @Composable
 private fun CodexStatusLine(vm: ChatViewModel) {
     val theme = vm.theme
+    LaunchedEffect(vm.modelSwitchUntil) {
+        if (vm.modelSwitchUntil in 1..(Long.MAX_VALUE / 2)) {
+            val left = vm.modelSwitchUntil - System.currentTimeMillis()
+            if (left > 0) kotlinx.coroutines.delay(left)
+            if (System.currentTimeMillis() >= vm.modelSwitchUntil) vm.expireModelSwitch()
+        }
+    }
     val rate = vm.stream.tokensPerSecond
     val context = buildString {
         if (vm.activeModelName.isNotBlank()) append(vm.activeModelName)
@@ -788,16 +882,44 @@ private fun CodexStatusLine(vm: ChatViewModel) {
         }
         if (vm.busy && vm.stream.phase.isNotBlank()) { if (isNotEmpty()) append(" · "); append(vm.stream.phase) }
     }
+    val window = vm.contextWindow
+    val tokens = vm.contextTokens
+    val ratio = if (window > 0) (tokens.toFloat() / window).coerceIn(0f, 1f) else 0f
+    val barColor = when {
+        ratio < 0.6f -> Color(0xFF4CC26A)
+        ratio < 0.85f -> Color(0xFFE0A93B)
+        else -> Color(0xFFE5534B)
+    }
+    val switching = vm.modelSwitchText.isNotBlank()
     Row(
         Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 24.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            vm.modelSwitchText.ifBlank { context },
-            color = if (vm.modelSwitchText.isNotBlank()) theme.brand else theme.muted.copy(alpha = 0.8f),
+            if (switching) vm.modelSwitchText else context,
+            color = if (switching) theme.brand else theme.muted.copy(alpha = 0.8f),
             fontSize = 10.5.sp,
             maxLines = 1,
+            modifier = Modifier.weight(1f),
         )
+        if (!switching && window > 0) {
+            Box(
+                Modifier.width(90.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(theme.raised),
+            ) {
+                Box(
+                    Modifier.fillMaxHeight()
+                        .fillMaxWidth(ratio.coerceAtLeast(0.02f))
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(barColor),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                formatTokenCount(tokens) + " / " + formatTokenCount(window),
+                color = theme.muted.copy(alpha = 0.8f),
+                fontSize = 10.5.sp,
+            )
+        }
     }
 }
 
@@ -818,40 +940,46 @@ private fun CommandOverlay(vm: ChatViewModel, onDismiss: () -> Unit, onGo: (Stri
     val sessions = remember(vm.sessions, query) {
         if (query.isBlank()) emptyList() else vm.sessions.filter { it.title.contains(query, true) }.take(6)
     }
-    Box(Modifier.fillMaxSize().background(Color(0xB3000000)).clickable { onDismiss() }, contentAlignment = Alignment.TopCenter) {
-        Column(
-            Modifier.padding(top = 96.dp).width(560.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Color(0xFF202227))
-                .border(1.dp, theme.border, RoundedCornerShape(14.dp))
-                .clickable { },
-        ) {
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = Ui.body.copy(color = theme.ink),
-                cursorBrush = SolidColor(theme.brand),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                decorationBox = { inner ->
-                    if (query.isBlank()) Text(t("Søk eller hopp til …", "Search or jump to …"), color = theme.muted, fontSize = 14.sp)
-                    inner()
-                },
-            )
-            Box(Modifier.fillMaxWidth().height(1.dp).background(theme.border))
-            LazyColumn(Modifier.heightIn(max = 380.dp)) {
-                items(actions.filter { query.isBlank() || it.first.contains(query, true) }) { action ->
-                    PaletteRow(theme, action.first, action.third) {
-                        onDismiss()
-                        if (action.second == "chat") vm.newSession(vm.activeCwd) else onGo(action.second)
-                    }
-                }
-                if (sessions.isNotEmpty()) {
-                    item { SectionLabel(t("SAMTALER", "CHATS"), theme) }
-                    items(sessions) { session ->
-                        PaletteRow(theme, session.title, Icons.Filled.ChevronRight) {
-                            onDismiss()
-                            vm.openSession(session)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF141417),
+                border = androidx.compose.foundation.BorderStroke(1.dp, theme.border),
+                modifier = Modifier.padding(top = 96.dp).width(560.dp),
+            ) {
+                Column {
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = Ui.body.copy(color = theme.ink),
+                        cursorBrush = SolidColor(theme.brand),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                        decorationBox = { inner ->
+                            if (query.isBlank()) Text(t("Søk eller hopp til …", "Search or jump to …"), color = theme.muted, fontSize = 14.sp)
+                            inner()
+                        },
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(theme.border))
+                    LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                        items(actions.filter { query.isBlank() || it.first.contains(query, true) }) { action ->
+                            PaletteRow(theme, action.first, action.third) {
+                                onDismiss()
+                                if (action.second == "chat") vm.newSession(vm.activeCwd) else onGo(action.second)
+                            }
+                        }
+                        if (sessions.isNotEmpty()) {
+                            item { SectionLabel(t("SAMTALER", "CHATS"), theme) }
+                            items(sessions) { session ->
+                                PaletteRow(theme, session.title, Icons.Filled.ChevronRight) {
+                                    onDismiss()
+                                    vm.openSession(session)
+                                }
+                            }
                         }
                     }
                 }

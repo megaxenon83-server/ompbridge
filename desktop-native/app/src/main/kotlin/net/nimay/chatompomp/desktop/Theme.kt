@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 /**
  * One designed palette. Every colour in the app comes from here, which keeps the
@@ -26,11 +27,26 @@ data class ThemeSpec(
     val border: Color,
     val brand: Color,
     val wash: Color,
-)
+) {
+    /** Sidebar tone: the app background darkened for dark themes and barely tinted for light ones. */
+    val sidebar: Color get() = if (dark) lerp(background, Color.Black, 0.35f) else lerp(background, Color.Black, 0.05f)
+}
 
 private fun c(value: Long) = Color(0xFF000000L or value)
 
 val themes: List<ThemeSpec> = listOf(
+    ThemeSpec(
+        id = "chatgpt", name = "ChatGPT", dark = true,
+        background = c(0x212121), surface = c(0x2F2F2F), raised = c(0x383838),
+        ink = c(0xECECEC), muted = c(0xB4B4B4), border = c(0x4A4A4A),
+        brand = c(0x10A37F), wash = c(0x2A2A2A),
+    ),
+    ThemeSpec(
+        id = "claude", name = "Claude", dark = true,
+        background = c(0x262625), surface = c(0x30302E), raised = c(0x3A3A37),
+        ink = c(0xF0EEE6), muted = c(0xB8B4A8), border = c(0x4A4842),
+        brand = c(0xD97757), wash = c(0x33322E),
+    ),
     ThemeSpec(
         id = "omp", name = "OMP", dark = true,
         background = c(0x0B1410), surface = c(0x111C17), raised = c(0x17241D),

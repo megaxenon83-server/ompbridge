@@ -132,6 +132,16 @@ private fun ConnectScreen(vm: ChatViewModel) {
                     modifier = Modifier.width(460.dp),
                 )
                 Spacer(Modifier.height(26.dp))
+                Column(Modifier.width(460.dp).padding(bottom = 18.dp)) {
+                    Text(t("Slik kommer du i gang", "Getting started"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(t("1  Start OMP Bridge på PC-en", "1  Start OMP Bridge on the PC"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("2  Lim inn paret-lenken eller skann koden", "2  Paste the pairing link or scan the code"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(t("3  Velg modell – appen husker valget neste gang", "3  Choose a model – the app remembers it next time"),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
 
                 Column(Modifier.width(460.dp)) {
                     if (found != null) {

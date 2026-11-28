@@ -20,7 +20,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn, exec, execFile, execSync } from "node:child_process";
+import { spawn, exec, execFile, execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import turnModule from "./omp-turn-changes.cjs";
@@ -30,7 +30,7 @@ import localModels from "./local-models.cjs";
 import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.9.96";
+const VERSION = "2.9.98";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -256,6 +256,17 @@ function samePath(a, b) {
 // Config
 // ---------------------------------------------------------------------------
 
+/** Keep the pairing token readable only by this Windows account. */
+function hardenConfigAcl() {
+  if (process.platform !== "win32") return;
+  const file = path.join(HERE, "config.json");
+  if (!fs.existsSync(file)) return;
+  const user = process.env.USERNAME || os.userInfo().username;
+  try {
+    execFileSync("icacls", [file, "/inheritance:r", "/grant:r", `${user}:F`], { windowsHide: true, stdio: "ignore" });
+  } catch { /* ACL hardening is best effort; the bridge still works without it */ }
+}
+
 function readConfig() {
   const file = path.join(HERE, "config.json");
   let cfg = {};
@@ -265,6 +276,7 @@ function readConfig() {
     // back to defaults (that used to rotate the pairing token).
     const raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "");
     cfg = JSON.parse(raw);
+    hardenConfigAcl();
   } catch {
     cfg = {};
   }
@@ -1825,12 +1837,40 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
   const preparation = { cancelled: false, queued: false };
   const operationId = crypto.randomUUID();
   let sequence = 0;
+  let phaseName = "";
+  let phaseItem = model;
+  let phaseStartedAt = Date.now();
+  // Ollama and llama.cpp do not report load progress, so the percentage is an honest estimate:
+  // it advances with the phase deadline and jumps to 100 only when the engine confirms the model.
+  const phaseEstimate = (phase) => phase === "starting" || phase === "stopping" ? 8000
+    : phase === "unloading" || phase === "unloaded" ? 4000 : 22000;
+  const detailFor = (phase, item) => {
+    const nm = item?.name || item?.modelId || item?.id || "modellen";
+    const engine = item?.label || (item?.mode === "ollama" ? "Ollama" : "llama.cpp");
+    switch (phase) {
+      case "unloading": case "unloaded": return `Avlaster ${nm} …`;
+      case "starting": case "stopping": return `Starter ${engine} …`;
+      case "loading": return `Laster ${nm} i ${engine} …`;
+      case "waiting": return "Venter på ledig GPU …";
+      case "ready": return "Modell klar";
+      case "cloud": return "Skyen er klar";
+      case "failed": return "Kunne ikke klargjøre modellen";
+      default: return `${nm} …`;
+    }
+  };
   const progress = (phase, item = model) => {
+    if (phase !== phaseName) { phaseName = phase; phaseItem = item; phaseStartedAt = Date.now(); }
+    const elapsed = Date.now() - phaseStartedAt;
+    const percent = phase === "ready" || phase === "cloud" ? 100
+      : phase === "failed" ? null
+      : Math.min(95, Math.round((elapsed / phaseEstimate(phase)) * 100));
     runtime.modelPhase = { type: "model_preparing", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
       operationId, sequence: ++sequence, phase, name: item?.name || item?.modelId || item?.id || item?.provider,
-      engine: item?.label || (item?.mode === "ollama" ? "Ollama" : item?.managed || item?.command ? "llama.cpp" : undefined) };
+      engine: item?.label || (item?.mode === "ollama" ? "Ollama" : item?.managed || item?.command ? "llama.cpp" : undefined),
+      detail: detailFor(phase, item), percent, elapsedMs: elapsed };
     runtime.broadcast(runtime.modelPhase);
   };
+  const ticker = setInterval(() => { if (phaseName && phaseName !== "ready" && phaseName !== "failed") progress(phaseName, phaseItem); }, 700);
   runtime.modelPreparation = preparation;
   let lease;
   let retained = false;

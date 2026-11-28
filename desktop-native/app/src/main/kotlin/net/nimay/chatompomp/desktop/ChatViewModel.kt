@@ -72,7 +72,14 @@ class ChatViewModel {
         private set
     var contextTokens by mutableStateOf(0)
     var modelSwitchText by mutableStateOf("")
+    var modelSwitchPercent by mutableStateOf(-1)
+    var modelSwitchUntil by mutableStateOf(Long.MAX_VALUE)
         private set
+    fun expireModelSwitch() {
+        modelSwitchText = ""
+        modelSwitchPercent = -1
+        modelSwitchUntil = Long.MAX_VALUE
+    }
     var contextWindow by mutableStateOf(0)
         private set
     var themeId by mutableStateOf("omp")
@@ -493,12 +500,18 @@ class ChatViewModel {
             "model_preparing" -> {
                 val phase = frame.optString("phase")
                 val label = frame.optString("name").ifBlank { activeModelName }
-                modelSwitchText = when (phase) {
-                    "starting" -> "Starter $label …"
-                    "unloading" -> "Frigjør VRAM …"
-                    "loading" -> "Laster $label …"
-                    "waiting" -> "Venter på ledig GPU …"
-                    else -> ""
+                val detail = frame.optString("detail")
+                val percent = if (frame.has("percent") && !frame.isNull("percent")) frame.optInt("percent", -1) else -1
+                modelSwitchPercent = percent
+                val terminal = phase == "ready" || phase == "cloud" || phase == "failed"
+                modelSwitchUntil = if (terminal) System.currentTimeMillis() + 2500 else Long.MAX_VALUE
+                modelSwitchText = when {
+                    phase == "ready" -> "Modell klar"
+                    phase == "cloud" -> "Skyen er klar"
+                    phase == "failed" -> "Kunne ikke klargjøre modellen"
+                    detail.isNotBlank() && percent in 0..99 -> "$detail $percent %"
+                    detail.isNotBlank() -> detail
+                    else -> "Klargjør $label …"
                 }
             }
             "message_delta" -> {
