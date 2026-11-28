@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.11.4";
+const VERSION = "2.11.5";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1979,6 +1979,21 @@ function startTurnWatchdog() {
   }, 15000);
   if (timer.unref) timer.unref();
   return timer;
+}
+
+/** A turn that has produced nothing for a while must not block new prompts or switches. */
+async function clearStaleTurn(runtime, minIdleMs = 20000) {
+  if (!runtime?.working) return false;
+  const idle = Date.now() - (runtime.lastActivityAt || runtime.lastUsed || 0);
+  if (idle < minIdleMs) return false;
+  log("warn", `Rydder fastlåst tur i ${runtime.cwd} (${Math.round(idle / 1000)} s uten aktivitet).`);
+  runtime.working = false;
+  if (runtime.state) runtime.state.isStreaming = false;
+  releaseRuntimeGpu(runtime);
+  try { await runtime.rpc("abort", {}, 15000); } catch {}
+  try { await runtime.refreshState(); } catch {}
+  runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile, idleMs: idle, autoCleared: true });
+  return true;
 }
 
 function releaseRuntimeGpu(runtime) {
@@ -4420,6 +4435,7 @@ async function handle(req, res) {
           return json(res, 200, { model: publicModel(candidate), memorySwitched: false });
         }
         const runtime = await getRuntime(cwd, { sessionFile: body.file });
+        if (runtime.working && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
         if (runtime.working || sessionActivity(runtime) || runtime.modelPreparation || runtime.modelSelectionPending) {
           return json(res, 409, { error: "Vent til det aktive svaret eller modellbyttet er ferdig." });
         }
@@ -4804,6 +4820,7 @@ async function handle(req, res) {
         }
         let runtime = await getRuntime(cwd, { sessionFile: target?.file });
         if (runtime.modelSelectionPending) return json(res, 409, { error: "Vent til modellbyttet er ferdig." });
+        if (runtime.working && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
         const activity = sessionActivity(runtime);
         if (activity && (!body.streamingBehavior || (target && !samePath(body.file, runtime.sessionFile)))) {
           return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
