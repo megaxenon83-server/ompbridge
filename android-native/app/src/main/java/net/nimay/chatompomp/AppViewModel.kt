@@ -1645,6 +1645,130 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadLocalModels()
         }
     }
+    // ------------------------------------------------- leverandører og modeller
+
+    var providerCatalog by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var providerStatus by mutableStateOf("")
+        private set
+    var providerModels by mutableStateOf<List<String>>(emptyList())
+        private set
+    var providerBusy by mutableStateOf(false)
+        private set
+    var installedModels by mutableStateOf<List<JSONObject>>(emptyList())
+        private set
+    var modelPullText by mutableStateOf("")
+        private set
+    var modelPullPercent by mutableStateOf(-1)
+        private set
+    var modelPullBusy by mutableStateOf(false)
+        private set
+
+    /** Katalogen fra bridgen: samme liste som Desktop viser i Innstillinger. */
+    fun loadProviderCatalog() {
+        viewModelScope.launch {
+            runCatching {
+                val data = bridge.get("/api/providers")
+                val array = data.optJSONArray("providers") ?: return@runCatching
+                providerCatalog = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.onFailure { error = it.message ?: "Kunne ikke hente leverandørene." }
+        }
+    }
+
+    fun saveProvider(id: String, apiKey: String, baseUrl: String, model: String) {
+        if (id.isBlank()) return
+        providerBusy = true
+        viewModelScope.launch {
+            runCatching {
+                bridge.post("/api/providers/save", JSONObject().apply {
+                    put("id", id)
+                    put("apiKey", apiKey.trim())
+                    put("baseUrl", baseUrl.trim())
+                    put("model", model.trim())
+                })
+                providerStatus = "Lagret"
+                loadProviderCatalog()
+            }.onFailure { providerStatus = it.message ?: "Kunne ikke lagre nøkkelen." }
+            providerBusy = false
+        }
+    }
+
+    fun fetchProviderModels(id: String) {
+        if (id.isBlank()) return
+        providerBusy = true
+        providerStatus = "Henter modeller …"
+        providerModels = emptyList()
+        viewModelScope.launch {
+            runCatching {
+                val data = bridge.post("/api/providers/models", JSONObject().put("id", id))
+                val array = data.optJSONArray("models")
+                providerModels = if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }
+                providerStatus = if (data.optBoolean("ok")) {
+                    "${providerModels.size} modeller funnet"
+                } else {
+                    data.optString("error").ifBlank { "Fant ingen modeller." }
+                }
+            }.onFailure { providerStatus = it.message ?: "Kunne ikke hente modellene." }
+            providerBusy = false
+        }
+    }
+
+    fun clearProviderModels() {
+        providerModels = emptyList()
+        providerStatus = ""
+    }
+
+    fun loadInstalledModels() {
+        viewModelScope.launch {
+            runCatching {
+                val data = bridge.get("/api/models/installed")
+                val array = data.optJSONArray("models") ?: return@runCatching
+                installedModels = (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.onFailure { error = it.message ?: "Kunne ikke hente modellene på PC-en." }
+        }
+    }
+
+    fun pullModel(name: String) {
+        val target = name.trim()
+        if (target.isBlank() || modelPullBusy) return
+        modelPullBusy = true
+        modelPullPercent = -1
+        modelPullText = "Starter nedlasting av $target …"
+        bridge.savePullModel(target)
+        viewModelScope.launch {
+            runCatching {
+                val start = bridge.post("/api/models/pull", JSONObject().put("name", target))
+                val id = start.optString("id")
+                while (true) {
+                    kotlinx.coroutines.delay(1200)
+                    val state = bridge.get("/api/models/job", mapOf("id" to id)).optJSONObject("job") ?: break
+                    modelPullPercent = state.optInt("percent", -1)
+                    modelPullText = when (state.optString("state")) {
+                        "done" -> "Ferdig: $target"
+                        "failed" -> state.optString("error").ifBlank { "Nedlastingen feilet." }
+                        else -> "Laster ned $target … $modelPullPercent %"
+                    }
+                    if (state.optString("state") != "running") break
+                }
+                loadInstalledModels()
+            }.onFailure { modelPullText = it.message ?: "Nedlastingen feilet." }
+            modelPullBusy = false
+        }
+    }
+
+    fun deleteInstalledModel(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val data = bridge.post("/api/models/delete", JSONObject().put("name", name))
+                modelPullText = if (data.optBoolean("ok")) "Slettet $name" else data.optString("error")
+                loadInstalledModels()
+            }.onFailure { modelPullText = it.message ?: "Kunne ikke slette modellen." }
+        }
+    }
+
+    fun lastPullModel(): String = bridge.loadPullModel()
+
     fun loadProviders() {
         viewModelScope.launch {
             runCatching {

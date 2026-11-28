@@ -1,0 +1,334 @@
+package net.nimay.chatompomp
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/**
+ * Leverandører og modeller på Android — samme flyt som Desktop:
+ * velg leverandør, lim inn nøkkelen, hent modellene, velg modell.
+ * Modellene som ligger på PC-en kan lastes ned og slettes herfra.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
+    LaunchedEffect(Unit) {
+        vm.loadProviderCatalog()
+        vm.loadInstalledModels()
+    }
+    var editing by remember { mutableStateOf("") }
+    var keyText by remember { mutableStateOf("") }
+    var baseText by remember { mutableStateOf("") }
+    var modelText by remember { mutableStateOf("") }
+    var showPull by remember { mutableStateOf(false) }
+    var deleteModel by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = { ToolBar(t("Modeller og nøkler", "Models and keys"), onBack) },
+    ) { padding ->
+        LazyColumn(
+            Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            item { SectionLabel(t("LEVERANDØRER", "PROVIDERS")) }
+            if (vm.providerCatalog.isEmpty()) {
+                item { Muted(t("Henter leverandører …", "Loading providers …")) }
+            }
+            items(vm.providerCatalog, key = { "provider:" + it.optString("id") }) { provider ->
+                val id = provider.optString("id")
+                val open = editing == id
+                val configured = provider.optBoolean("configured")
+                val keyless = provider.optBoolean("keyless")
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (open) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            else Color.Transparent,
+                        )
+                        .clickable {
+                            if (open) {
+                                editing = ""
+                                vm.clearProviderModels()
+                            } else {
+                                editing = id
+                                keyText = ""
+                                baseText = provider.optString("baseUrl")
+                                modelText = provider.optString("model")
+                                vm.clearProviderModels()
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            provider.optString("name").ifBlank { id },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                keyless -> t("lokal", "local")
+                                configured -> t("konfigurert", "configured")
+                                else -> t("ikke konfigurert", "not configured")
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (configured || keyless) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (provider.optString("model").isNotBlank()) {
+                            Text(
+                                provider.optString("model"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (open) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = keyText,
+                            onValueChange = { keyText = it },
+                            label = { Text(t("API-nøkkel", "API key")) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = baseText,
+                            onValueChange = { baseText = it },
+                            label = { Text(t("Base-URL", "Base URL")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                        OutlinedTextField(
+                            value = modelText,
+                            onValueChange = { modelText = it },
+                            label = { Text(t("Modell", "Model")) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { vm.saveProvider(id, keyText, baseText, modelText) }) {
+                                Text(t("Lagre", "Save"))
+                            }
+                            TextButton(onClick = { vm.fetchProviderModels(id) }) {
+                                Text(t("Hent modeller", "Fetch models"))
+                            }
+                            if (vm.providerBusy) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            }
+                        }
+                        if (vm.providerStatus.isNotBlank()) {
+                            Muted(vm.providerStatus)
+                        }
+                        if (vm.providerModels.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(vm.providerModels) { model ->
+                                    FilterChip(
+                                        selected = model == modelText,
+                                        onClick = {
+                                            modelText = model
+                                            vm.saveProvider(id, keyText, baseText, model)
+                                        },
+                                        label = { Text(model, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { HorizontalDivider(Modifier.padding(vertical = 12.dp)) }
+            item { SectionLabel(t("MODELLER PÅ DENNE PC-EN", "MODELS ON THIS PC")) }
+            if (vm.installedModels.isEmpty()) {
+                item { Muted(t("Ingen lokale modeller funnet.", "No local models found.")) }
+            }
+            items(vm.installedModels, key = { "model:" + it.optString("name") }) { model ->
+                val name = model.optString("name")
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            listOf(model.optString("engine"), humanBytes(model.optLong("size")))
+                                .filter { it.isNotBlank() && it != "0 B" }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { deleteModel = name }) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = t("Slett", "Delete"),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            item {
+                TextButton(onClick = { showPull = true }) {
+                    Text(t("+ Last ned modell", "+ Download model"))
+                }
+            }
+            if (vm.modelPullBusy || vm.modelPullText.isNotBlank()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (vm.modelPullBusy) {
+                                CircularProgressIndicator(Modifier.size(13.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                vm.modelPullText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (vm.modelPullPercent in 0..100) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(top = 6.dp).height(3.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(vm.modelPullPercent / 100f).height(3.dp)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPull) {
+        var name by remember { mutableStateOf(vm.lastPullModel()) }
+        AlertDialog(
+            onDismissRequest = { showPull = false },
+            title = { Text(t("Last ned modell", "Download model")) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text(t("Modellnavn", "Model name")) },
+                        placeholder = { Text("qwen2.5:7b") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Muted(t("Lastes ned på PC-en via Ollama.", "Downloaded on the PC through Ollama."))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.pullModel(name)
+                        showPull = false
+                    },
+                    enabled = name.isNotBlank(),
+                ) { Text(t("Last ned", "Download")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPull = false }) { Text(t("Avbryt", "Cancel")) }
+            },
+        )
+    }
+
+    deleteModel?.let { name ->
+        AlertDialog(
+            onDismissRequest = { deleteModel = null },
+            title = { Text(t("Slette modellen?", "Delete the model?")) },
+            text = { Text(name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.deleteInstalledModel(name)
+                    deleteModel = null
+                }) { Text(t("Slett", "Delete"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteModel = null }) { Text(t("Avbryt", "Cancel")) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(bottom = 6.dp, top = 2.dp),
+    )
+}
+
+@Composable
+private fun Muted(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
+}
+
+private fun humanBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024 * 1024 -> String.format(java.util.Locale.US, "%.1f GB", bytes / (1024.0 * 1024 * 1024))
+    bytes >= 1024L * 1024 -> String.format(java.util.Locale.US, "%.0f MB", bytes / (1024.0 * 1024))
+    bytes >= 1024L -> String.format(java.util.Locale.US, "%.0f kB", bytes / 1024.0)
+    else -> "$bytes B"
+}

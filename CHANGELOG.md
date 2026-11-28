@@ -1,4 +1,12 @@
-## Bridge 2.10.4 / Desktop 0.9.17 / Android 1.0.25 — Bolk 2: filkopiering
+## Bridge 2.10.5 / Desktop 0.9.18 / Android 1.0.26 — Bolk 3: leverandører og modeller i Android
+
+- Android: «Modeller og nøkler» viser hele leverandørkatalogen fra bridgen, med status
+  (lokal / konfigurert / ikke konfigurert), API-nøkkel, base-URL og modell.
+- Android: hent modellene til en leverandør og velg blant dem med ett trykk.
+- Android: modellene som ligger på PC-en listes med størrelse og kan slettes, og nye
+  modeller lastes ned med levende fremdrift (prosent og status).
+- Android: lazy-lister fikk unike nøkler, så skjermen ikke krasjer når en leverandør og
+  en lokal modell har samme navn.
 
 - Bridge: kopiering av enkeltfiler virker nå (målet ble alltid laget som mappe), og
   strømmen avsluttes skikkelig, så filer ikke blir 0 byte. Enkeltfiler rapporterer

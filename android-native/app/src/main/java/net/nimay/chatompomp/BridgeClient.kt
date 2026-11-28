@@ -80,6 +80,10 @@ class BridgeClient(private val context: Context) {
 
     fun saveChatLight(value: Boolean) { prefs.edit().putBoolean("chatLight", value).apply() }
 
+    fun loadPullModel(): String = prefs.getString("pullModel", "") ?: ""
+
+    fun savePullModel(value: String) { prefs.edit().putString("pullModel", value).apply() }
+
     fun loadCopyTarget(): String = prefs.getString("copyTo", "") ?: ""
 
     fun saveCopyTarget(value: String) { prefs.edit().putString("copyTo", value).apply() }
