@@ -35,53 +35,37 @@ data class ThemeSpec(
 private fun c(value: Long) = Color(0xFF000000L or value)
 
 val themes: List<ThemeSpec> = listOf(
+    // --- Real product palettes -------------------------------------------------
     ThemeSpec(
         id = "chatgpt", name = "ChatGPT", dark = true,
         background = c(0x212121), surface = c(0x2F2F2F), raised = c(0x383838),
-        ink = c(0xECECEC), muted = c(0xB4B4B4), border = c(0x4A4A4A),
-        brand = c(0x10A37F), wash = c(0x2A2A2A),
+        ink = c(0xECECEC), muted = c(0xA0A0A0), border = c(0x3F3F3F),
+        brand = c(0xFFFFFF), wash = c(0x2A2A2A),
     ),
     ThemeSpec(
         id = "claude", name = "Claude", dark = true,
-        background = c(0x262625), surface = c(0x30302E), raised = c(0x3A3A37),
-        ink = c(0xF0EEE6), muted = c(0xB8B4A8), border = c(0x4A4842),
+        background = c(0x1F1E1D), surface = c(0x262624), raised = c(0x30302E),
+        ink = c(0xF0EEE6), muted = c(0xB8B4A8), border = c(0x3E3C38),
         brand = c(0xD97757), wash = c(0x33322E),
     ),
     ThemeSpec(
-        id = "omp", name = "OMP", dark = true,
-        background = c(0x0B1410), surface = c(0x111C17), raised = c(0x17241D),
-        ink = c(0xE8F2EC), muted = c(0xA5B8AC), border = c(0x27382F),
-        brand = c(0x4ADE80), wash = c(0x1A3327),
-    ),
-    ThemeSpec(
-        id = "claude", name = "Claude", dark = false,
-        background = c(0xFBF3E8), surface = c(0xFFFAF3), raised = c(0xF1E4D4),
-        ink = c(0x352A26), muted = c(0x6E574A), border = c(0xE3D2C2),
-        brand = c(0x914B35), wash = c(0xF5DFD3),
-    ),
-    ThemeSpec(
-        id = "claude-dark", name = "Claude mørk", dark = true,
-        background = c(0x1F1E1D), surface = c(0x262523), raised = c(0x302E2B),
-        ink = c(0xF5F2EC), muted = c(0xB7B0A5), border = c(0x3D3A35),
-        brand = c(0xD97757), wash = c(0x3A2C24),
-    ),
-    ThemeSpec(
-        id = "chatgpt", name = "ChatGPT", dark = true,
-        background = c(0x212121), surface = c(0x2B2B2B), raised = c(0x353535),
-        ink = c(0xF5F5F5), muted = c(0xB9BDC7), border = c(0x4A4D54),
-        brand = c(0x8BA8EB), wash = c(0x343D51),
+        id = "deepseek", name = "DeepSeek", dark = true,
+        background = c(0x191A1C), surface = c(0x212327), raised = c(0x2A2D33),
+        ink = c(0xECEEF5), muted = c(0xA6ACBC), border = c(0x353A46),
+        brand = c(0x4D6BFE), wash = c(0x232A44),
     ),
     ThemeSpec(
         id = "qwen", name = "Qwen", dark = true,
-        background = c(0x1A1A2E), surface = c(0x222238), raised = c(0x2C2C45),
-        ink = c(0xF2F1FA), muted = c(0xA9A7C4), border = c(0x3A3A55),
-        brand = c(0x8B5CF6), wash = c(0x2E2A4A),
+        background = c(0x181818), surface = c(0x222222), raised = c(0x2C2C2C),
+        ink = c(0xE6E6E6), muted = c(0xA8A8A8), border = c(0x383838),
+        brand = c(0xBD93F9), wash = c(0x2B2340),
     ),
+    // --- Nimay OMP: the house palette ------------------------------------------
     ThemeSpec(
-        id = "deepseek", name = "DeepSeek", dark = true,
-        background = c(0x0B1220), surface = c(0x121B2E), raised = c(0x1A2740),
-        ink = c(0xE8EEFA), muted = c(0x9FB0CC), border = c(0x26344F),
-        brand = c(0x4D6BFE), wash = c(0x1C2B4D),
+        id = "nimay", name = "Nimay OMP", dark = true,
+        background = c(0x0A1020), surface = c(0x101A2E), raised = c(0x17233D),
+        ink = c(0xE8EEFB), muted = c(0x9FB0CC), border = c(0x22304C),
+        brand = c(0x4D8DFF), wash = c(0x16233E),
     ),
     ThemeSpec(
         id = "graphite", name = "Grafitt", dark = true,
@@ -90,16 +74,10 @@ val themes: List<ThemeSpec> = listOf(
         brand = c(0xC8CDE0), wash = c(0x343947),
     ),
     ThemeSpec(
-        id = "midnight", name = "Midnatt", dark = true,
-        background = c(0x101727), surface = c(0x182236), raised = c(0x232F47),
-        ink = c(0xECF1FC), muted = c(0xABB9D4), border = c(0x303F59),
-        brand = c(0xA9BFFF), wash = c(0x2B3D64),
-    ),
-    ThemeSpec(
         id = "forest", name = "Dyp skog", dark = true,
         background = c(0x101B17), surface = c(0x17251F), raised = c(0x20362B),
-        ink = c(0xEAF5EE), muted = c(0xA9C0B2), border = c(0x345042),
-        brand = c(0x9BE1BE), wash = c(0x244637),
+        ink = c(0xEAF5EE), muted = c(0xA9C0B2), border = c(0x2E4A3D),
+        brand = c(0x6FD3A0), wash = c(0x1C3329),
     ),
     ThemeSpec(
         id = "amethyst", name = "Ametyst", dark = true,
@@ -113,17 +91,24 @@ val themes: List<ThemeSpec> = listOf(
         ink = c(0xE9EDF4), muted = c(0xAAB4C5), border = c(0x384253),
         brand = c(0x8FA9E6), wash = c(0x303E58),
     ),
+    // --- Light themes ------------------------------------------------------------
     ThemeSpec(
         id = "paper", name = "Papir", dark = false,
-        background = c(0xFAF9F5), surface = c(0xFFFDFA), raised = c(0xEEEAE2),
+        background = c(0xFAF9F5), surface = c(0xFFFFFF), raised = c(0xF0EDE6),
         ink = c(0x282622), muted = c(0x615B54), border = c(0xDED9D0),
-        brand = c(0x694637), wash = c(0xF2E1D6),
+        brand = c(0x8A5A44), wash = c(0xF2E1D6),
     ),
     ThemeSpec(
         id = "frost", name = "Frost", dark = false,
-        background = c(0xF0F4FA), surface = c(0xFBFDFF), raised = c(0xE3EBF7),
+        background = c(0xF0F4FA), surface = c(0xFFFFFF), raised = c(0xE3EBF7),
         ink = c(0x202C40), muted = c(0x4F5F75), border = c(0xCFDBEA),
         brand = c(0x345383), wash = c(0xDAE7FA),
+    ),
+    ThemeSpec(
+        id = "claude-light", name = "Claude lys", dark = false,
+        background = c(0xFBF3E8), surface = c(0xFFFDF8), raised = c(0xF1E4D4),
+        ink = c(0x352A26), muted = c(0x6E574A), border = c(0xE3D2C2),
+        brand = c(0xB85C3C), wash = c(0xF5DFD3),
     ),
 )
 

@@ -29,8 +29,9 @@ import adb from "./adb.cjs";
 import localModels from "./local-models.cjs";
 import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
+import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.9.98";
+const VERSION = "2.9.99";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -294,6 +295,7 @@ function readConfig() {
           path.join(HOME, "source"),
           path.join(HOME, "projects"),
         ],
+    providers: cfg.providers && typeof cfg.providers === "object" ? cfg.providers : {},
     maxChildren: Number(cfg.maxChildren || 4),
     idleMinutes: Number(cfg.idleMinutes || 90),
     projectsFile: cfg.projectsFile || "",
@@ -4515,7 +4517,67 @@ async function handle(req, res) {
           return json(res, 500, { ok: false, error: String(error?.message || error) });
         }
       }
-      case "GET /api/local/servers": {
+      case "GET /api/providers": {
+        const configured = CONFIG.providers || {};
+        return json(res, 200, {
+          ok: true,
+          providers: providerCatalog.map(entry => {
+            const saved = configured[entry.id] || {};
+            return {
+              ...entry,
+              baseUrl: saved.baseUrl || entry.baseUrl,
+              model: saved.model || "",
+              configured: !!(saved.apiKey && saved.apiKey.length),
+            };
+          }),
+        });
+      }
+      case "POST /api/providers/save": {
+        const body = await readBody(req);
+        const id = String(body.id || "");
+        const entry = providerCatalog.find(p => p.id === id);
+        if (!entry) return json(res, 404, { error: "Ukjent leverandør" });
+        CONFIG.providers = CONFIG.providers || {};
+        const current = CONFIG.providers[id] || {};
+        const apiKey = typeof body.apiKey === "string" && body.apiKey.length ? body.apiKey : (current.apiKey || "");
+        CONFIG.providers[id] = {
+          apiKey,
+          baseUrl: String(body.baseUrl || current.baseUrl || entry.baseUrl || ""),
+          model: String(body.model || current.model || ""),
+          updatedAt: Date.now(),
+        };
+        writeConfig();
+        log("info", `Leverandør ${id} oppdatert`);
+        return json(res, 200, { ok: true });
+      }
+      case "POST /api/providers/models":
+      case "POST /api/providers/test": {
+        const body = await readBody(req);
+        const id = String(body.id || "");
+        const entry = providerCatalog.find(p => p.id === id);
+        const saved = (CONFIG.providers || {})[id] || {};
+        const baseUrl = String(saved.baseUrl || entry?.baseUrl || "").replace(/\/$/, "");
+        if (!baseUrl) return json(res, 400, { ok: false, error: "Mangler base-URL", models: [] });
+        const headers = { "Content-Type": "application/json" };
+        if (saved.apiKey) {
+          if (entry?.auth === "x-api-key") {
+            headers["x-api-key"] = saved.apiKey;
+            headers["anthropic-version"] = "2023-06-01";
+          } else {
+            headers["Authorization"] = "Bearer " + saved.apiKey;
+          }
+        }
+        try {
+          const resp = await fetch(baseUrl + "/models", { headers, signal: AbortSignal.timeout(12000) });
+          if (!resp.ok) return json(res, 200, { ok: false, error: `HTTP ${resp.status}`, models: [] });
+          const data = await resp.json().catch(() => ({}));
+          const list = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
+          const models = list.map(m => String(m.id || m.name || "")).filter(Boolean).sort();
+          return json(res, 200, { ok: true, models });
+        } catch (error) {
+          return json(res, 200, { ok: false, error: String(error?.message || error), models: [] });
+        }
+      }      case "GET /api/local/servers": {
         try {
           return json(res, 200, { ok: true, servers: await localModels.listServers() });
         } catch (error) {

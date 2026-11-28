@@ -129,13 +129,15 @@ fun CodexShell(
     var showSettings by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showNewProject by remember { mutableStateOf(false) }
+    var showProviders by remember { mutableStateOf(false) }
 
     vm.approval?.let { ApprovalDialog(vm, it) }
     if (showModel) ModelDialog(vm) { showModel = false }
     if (showNew) NewChatDialog(vm) { showNew = false }
-    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true })
+    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true }, { showSettings = false; showProviders = true })
     if (showTheme) ThemeDialog(vm) { showTheme = false }
     if (showNewProject) NewProjectDialog(vm) { showNewProject = false }
+    if (showProviders) ProvidersDialog(vm) { showProviders = false }
 
     val sidebarTone = theme.sidebar
     Box(Modifier.fillMaxSize().background(sidebarTone)) {
