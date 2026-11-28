@@ -61,6 +61,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -1055,6 +1056,25 @@ private fun ModelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
 @Composable
 private fun NewChatSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState()
+    var fsPath by remember { mutableStateOf("") }
+    var fsDirs by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var fsNewName by remember { mutableStateOf("") }
+    var fsBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(fsPath) {
+        fsBusy = true
+        runCatching {
+            val data = if (fsPath.isBlank()) vm.bridge.get("/api/fs/list") else vm.bridge.get("/api/fs/list", mapOf("path" to fsPath))
+            val list = mutableListOf<Pair<String, String>>()
+            data.optJSONArray("entries")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val item = array.optJSONObject(i) ?: continue
+                    if (item.optString("type") == "dir") list += item.optString("name") to item.optString("path")
+                }
+            }
+            fsDirs = list
+        }
+        fsBusy = false
+    }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(t("Ny samtale", "New chat"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1082,6 +1102,63 @@ private fun NewChatSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                     }
                 }
             }
+            Text(
+                t("Nytt prosjekt", "New project"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+            Text(
+                fsPath.ifBlank { t("Denne PC-en", "This PC") },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            LazyColumn(Modifier.heightIn(max = 150.dp)) {
+                items(fsDirs) { entry ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { fsPath = entry.second }.padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(entry.first, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = fsNewName,
+                    onValueChange = { fsNewName = it },
+                    singleLine = true,
+                    label = { Text(t("Navn på ny mappe", "New folder name")) },
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val name = fsNewName.trim()
+                        if (name.isNotBlank()) {
+                            val parent = fsPath
+                            val full = if (parent.endsWith("\\") || parent.endsWith("/")) parent + name else parent + "\\\\" + name
+                            fsBusy = true
+                            kotlinx.coroutines.MainScope().launch {
+                                runCatching {
+                                    vm.bridge.post("/api/fs/mkdir", org.json.JSONObject().put("path", full))
+                                    vm.newSession(full)
+                                    onDismiss()
+                                }
+                            }
+                        }
+                    },
+                    enabled = !fsBusy,
+                ) { Text(t("Opprett", "Create")) }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { if (fsPath.isNotBlank()) { vm.newSession(fsPath); onDismiss() } },
+                enabled = fsPath.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(t("Bruk denne mappen", "Use this folder")) }
             Spacer(Modifier.height(16.dp))
         }
     }
