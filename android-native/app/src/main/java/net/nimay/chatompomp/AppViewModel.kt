@@ -1919,6 +1919,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (efforts.isEmpty() && metadata?.optString("mode") == "toggle") efforts.add("on")
+        // Local engines do not always advertise their levels; never hide the selector for them.
+        if (efforts.isEmpty() && provider.lowercase() in listOf("llama.cpp", "ollama", "strata", "llamacpp")) {
+            efforts.addAll(listOf("minimal", "low", "medium", "high"))
+        }
         thinkingLevels = efforts.distinct()
         val stored = bridge.loadThinking(provider, modelId)
         thinkingLevel = when {

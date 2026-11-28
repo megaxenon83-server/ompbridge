@@ -774,7 +774,10 @@ class ChatViewModel {
                     if (activeFile.isNotBlank()) put("file", activeFile)
                 })
                 activeModelName = model.name
-                thinkingLevels = model.efforts
+                val fallback = if (model.provider.lowercase() in listOf("llama.cpp", "ollama", "strata", "llamacpp")) {
+            listOf("minimal", "low", "medium", "high")
+        } else emptyList()
+        thinkingLevels = model.efforts.ifEmpty { fallback }
                 thinkingLevel = when {
                     model.efforts.isEmpty() -> ""
                     thinkingLevel in model.efforts -> thinkingLevel
@@ -795,7 +798,10 @@ class ChatViewModel {
         activeProvider = provider
         activeModelId = modelId
         val model = models.firstOrNull { it.provider == provider && it.id == modelId } ?: return
-        thinkingLevels = model.efforts
+        val fallback = if (model.provider.lowercase() in listOf("llama.cpp", "ollama", "strata", "llamacpp")) {
+            listOf("minimal", "low", "medium", "high")
+        } else emptyList()
+        thinkingLevels = model.efforts.ifEmpty { fallback }
         if (thinkingLevels.isEmpty()) {
             thinkingLevel = ""
             return

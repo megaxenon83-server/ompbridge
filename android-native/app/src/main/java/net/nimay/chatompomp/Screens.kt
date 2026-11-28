@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -263,7 +264,12 @@ fun MainApp(vm: AppViewModel) {
                     },
                     title = {
                         Column {
-                            Text(vm.activeTitle.ifBlank { "Chat OMP OMP" }, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                vm.activeTitle.ifBlank { "Chat OMP OMP" },
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                             val project = vm.activeCwd.trimEnd('\\', '/').split('\\', '/').lastOrNull().orEmpty()
                             if (project.isNotBlank()) Text(project, style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -847,7 +853,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = MaterialTheme.colorScheme.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -866,29 +872,42 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { picker.launch("image/*") }) { Icon(Icons.Filled.Add, contentDescription = "Legg ved", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { picker.launch("image/*") }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = "Legg ved", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val modelLabel = vm.activeModelName.substringAfterLast('/').ifBlank { "Velg modell" }
                     Surface(
                         shape = RoundedCornerShape(999.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.clickable { vm.loadModels(); showModels = true },
+                        modifier = Modifier.weight(1f, fill = false).clickable { vm.loadModels(); showModels = true },
                     ) {
-                        Text(
-                            vm.activeModelName.ifBlank { "Velg modell" } +
-                                (if (vm.thinkingLevel.isNotBlank()) " · " + vm.thinkingLabel(vm.thinkingLevel) else "") +
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                modelLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            Text(
                                 " · " + chatModeLabel(vm.chatMode),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                        )
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { showSettings = true }) {
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = { showSettings = true }, modifier = Modifier.size(40.dp)) {
                         Icon(Icons.Filled.Settings, contentDescription = "Innstillinger", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Spacer(Modifier.width(2.dp))
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(44.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                             .clickable {
@@ -903,9 +922,10 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                             if (vm.busy) Icons.Filled.Clear else Icons.Filled.Send,
                             contentDescription = if (vm.busy) "Stopp" else "Send",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
+                }
                 }
             }
         }
