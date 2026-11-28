@@ -902,9 +902,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                         }
                     }
                     Spacer(Modifier.width(4.dp))
-                    IconButton(onClick = { showSettings = true }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Innstillinger", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Spacer(Modifier.weight(1f))
                     Box(
                         modifier = Modifier
                             .size(44.dp)
@@ -1105,7 +1103,7 @@ private fun NewChatSheet(vm: AppViewModel, onDismiss: () -> Unit) {
         fsBusy = false
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
             Text(t("Ny samtale", "New chat"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(4.dp))
             Text("Velg prosjektmappen samtalen skal ligge i.", color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1142,7 +1140,7 @@ private fun NewChatSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
             LazyColumn(Modifier.heightIn(max = 150.dp)) {
                 items(fsDirs) { entry ->
