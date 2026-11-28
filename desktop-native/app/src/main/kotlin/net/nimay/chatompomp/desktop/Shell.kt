@@ -975,6 +975,18 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(vm.error, color = Color(0xFFE5534B), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (vm.error.contains("Konteksten er full", ignoreCase = true)) {
+                        Text(
+                            t("Ny samtale", "New chat"),
+                            color = Color(0xFFE5534B),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                vm.clearError()
+                                vm.newSession(vm.activeCwd)
+                            }.padding(horizontal = 8.dp),
+                        )
+                    }
                     if (vm.error.contains("lokal modell jobber", ignoreCase = true)) {
                         Text(
                             t("Frigjør", "Release"),
