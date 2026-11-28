@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.12.3";
+const VERSION = "2.12.4";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4805,7 +4805,24 @@ async function handle(req, res) {
           child.on("close", value => resolve(value));
           child.on("error", () => resolve(-1));
         });
-        return json(res, 200, { ok: code === 0, error: code === 0 ? "" : "Kunne ikke slette modellen (ollama rm)" });
+        if (code === 0) return json(res, 200, { ok: true, removed: "ollama" });
+        if (code === 0) return json(res, 200, { ok: true, removed: "ollama" });
+        // Not an Ollama model: remove a managed llama.cpp server registration (and stop it) if it matches.
+        try {
+          const file = process.env.OMP_DESKTOP_MANAGED_SERVERS || path.join(os.homedir(), ".omp", "agent", "managed-servers.json");
+          const raw = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+          const servers = Array.isArray(raw.servers) ? raw.servers : [];
+          const matches = servers.filter(s => [s.id, s.name, s.modelId, s.label].filter(Boolean).includes(name));
+          if (matches.length) {
+            for (const server of matches) { try { await localModels.stopManagedServer(server); } catch {} }
+            raw.servers = servers.filter(s => !matches.includes(s));
+            fs.writeFileSync(file, JSON.stringify(raw, null, 2), "utf8");
+            return json(res, 200, { ok: true, removed: "server", count: matches.length });
+          }
+        } catch (error) {
+          return json(res, 200, { ok: false, error: String(error?.message || error) });
+        }
+        return json(res, 200, { ok: false, error: "Fant ikke modellen (verken Ollama eller registrert server)." });
       }      case "GET /api/local/servers": {
         try {
           return json(res, 200, { ok: true, servers: await localModels.listServers() });
