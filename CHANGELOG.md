@@ -1,3 +1,8 @@
+## Bridge 2.10.9 / Desktop 0.9.22 / Android 1.0.30 — Bolk 7: tydelig når eksakte alarmer er av
+
+- Android: Rutiner viser nå et varsel når eksakte alarmer er avslått, med en knapp som
+  åpner den riktige innstillingen. Tidstriggere virker fortsatt (inexakt alarm +
+  WorkManager), men brukeren får vite hvorfor de kan bli forsinket.
 ## Bridge 2.10.8 / Desktop 0.9.21 / Android 1.0.29 — Bolk 6: eksakte alarmer og UX-funn
 
 - Android: tidstriggere planlegges nå som eksakte alarmer (setExactAndAllowWhileIdle) på

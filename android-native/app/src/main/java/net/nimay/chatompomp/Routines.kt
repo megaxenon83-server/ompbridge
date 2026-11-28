@@ -1,6 +1,10 @@
 package net.nimay.chatompomp
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +69,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -266,7 +271,9 @@ fun RoutinesScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
     var renameTarget by remember { mutableStateOf<Routine?>(null) }
     var deleteTarget by remember { mutableStateOf<Routine?>(null) }
     val accessReady by OmpAccessibilityService.isReady.collectAsState()
-
+    val context = LocalContext.current
+    // Recompute when the screen opens: the user may have just granted it in Settings.
+    val exactAlarmsAllowed = remember { TriggerAlarms.canExact(context) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -291,6 +298,9 @@ fun RoutinesScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Uni
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item { RoutineAccessCard(vm, accessReady) }
+            if (!exactAlarmsAllowed) {
+                item { ExactAlarmsCard() }
+            }
             if (vm.recordingNotice.isNotBlank()) {
                 item {
                     Surface(
@@ -1102,6 +1112,47 @@ fun RoutineRunOverlay(vm: AppViewModel, run: RoutineRunState) {
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * The exact-alarm permission is a special access on Android 12+. Without it time
+ * triggers still work, but Android may delay them by minutes — say so, and offer
+ * the one tap that fixes it.
+ */
+@Composable
+private fun ExactAlarmsCard() {
+    val context = LocalContext.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                t(
+                    "Eksakte alarmer er avslått, så tidstriggere kan bli forsinket.",
+                    "Exact alarms are off, so time triggers may be delayed.",
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                    Uri.parse("package:" + context.packageName),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
+                ) { Text(t("Slå på", "Enable")) }
+            }
         }
     }
 }
