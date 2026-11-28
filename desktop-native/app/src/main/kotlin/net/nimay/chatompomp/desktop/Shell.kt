@@ -1,6 +1,8 @@
 package net.nimay.chatompomp.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -708,10 +710,15 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
         "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF141417),
+                color = theme.raised,
                 modifier = Modifier.widthIn(max = 560.dp),
             ) {
-                Text(entry.text, color = theme.ink, style = Ui.body, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                Text(
+                    entry.text,
+                    color = theme.ink,
+                    style = Ui.body,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                )
             }
         }
         "tool" -> ToolEntry(theme, entry)
@@ -726,67 +733,230 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
     }
 }
 
+/** The model's reasoning: quiet, collapsed, with its own space instead of a card frame. */
 @Composable
 private fun ReasoningCard(theme: ThemeSpec, entry: Entry) {
     var open by remember(entry.id) { mutableStateOf(entry.streaming) }
-    Surface(shape = RoundedCornerShape(10.dp), color = theme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(t("Tenker", "Thinking"), color = theme.muted, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                Spacer(Modifier.width(6.dp))
-                Text("${entry.thinking.length} " + t("tegn", "chars"), color = theme.muted.copy(alpha = 0.7f), fontSize = 10.5.sp)
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null, tint = theme.muted, modifier = Modifier.size(15.dp),
-                )
-            }
-            if (open) {
+    val hoverSource = rowHover()
+    val hovered by hoverSource.collectIsHoveredAsState()
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (hovered) theme.raised.copy(alpha = 0.5f) else Color.Transparent)
+                .hoverable(hoverSource)
+                .clickable { open = !open }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(theme.brand.copy(alpha = 0.8f)))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (entry.streaming) t("Tenker …", "Thinking …") else t("Tenkte", "Thought"),
+                color = theme.muted,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("${entry.thinking.length} " + t("tegn", "chars"), color = theme.muted.copy(alpha = 0.6f), fontSize = 10.5.sp)
+            Spacer(Modifier.weight(1f))
+            Icon(
+                if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = null, tint = theme.muted, modifier = Modifier.size(15.dp),
+            )
+        }
+        if (open) {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp)) {
+                Box(Modifier.width(1.5.dp).heightIn(min = 12.dp).background(theme.border.copy(alpha = 0.6f)))
                 Text(
                     entry.thinking,
                     color = theme.muted,
                     style = Ui.small,
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    modifier = Modifier.padding(start = 10.dp, top = 2.dp, bottom = 6.dp, end = 6.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * A tool call: what ran, and what came back. Results that look like a unified diff
+ * are rendered line by line in green/red instead of as a wall of monospace text.
+ */
+@Composable
+private fun ToolEntry(theme: ThemeSpec, entry: Entry) {
+    var open by remember(entry.id) { mutableStateOf(false) }
+    val hoverSource = rowHover()
+    val hovered by hoverSource.collectIsHoveredAsState()
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = theme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, theme.border.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    ) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(if (hovered) theme.raised.copy(alpha = 0.45f) else Color.Transparent)
+                    .hoverable(hoverSource)
+                    .clickable { open = !open }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape)
+                        .background(if (entry.isError) Color(0xFFE5534B) else theme.brand),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    entry.toolName.ifBlank { t("verktøy", "tool") },
+                    color = theme.ink,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+                if (entry.command.isNotBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        entry.command.lineSequence().first(),
+                        color = theme.muted,
+                        style = Ui.code,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (entry.isError) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(t("feil", "error"), color = Color(0xFFE5534B), fontSize = 10.5.sp)
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = null, tint = theme.muted, modifier = Modifier.size(16.dp),
+                )
+            }
+            if (open) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp)) {
+                    if (entry.command.isNotBlank()) {
+                        ToolBlockLabel(t("Kommando", "Command"), theme)
+                        ToolBlock(entry.command, theme)
+                    }
+                    val body = toolText(entry.text)
+                    if (body.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        ToolBlockLabel(if (entry.isError) t("Feil", "Error") else t("Resultat", "Result"), theme)
+                        if (looksLikeDiff(body)) {
+                            DiffBlock(body, theme)
+                        } else {
+                            ToolBlock(body, theme)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ToolEntry(theme: ThemeSpec, entry: Entry) {
-    var open by remember(entry.id) { mutableStateOf(false) }
-    Surface(shape = RoundedCornerShape(10.dp), color = theme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (entry.isError) Color(0xFFE5534B) else theme.brand))
-                Spacer(Modifier.width(8.dp))
-                Text(entry.toolName.ifBlank { t("verktøy", "tool") }, color = theme.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                if (entry.command.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(entry.command, color = theme.muted, style = Ui.code, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f))
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                    contentDescription = null, tint = theme.muted, modifier = Modifier.size(15.dp),
-                )
-            }
-            if (open && entry.text.isNotBlank()) {
-                Text(entry.text, color = theme.muted, style = Ui.code,
-                    modifier = Modifier.padding(start = 26.dp, end = 12.dp, bottom = 10.dp))
-            }
-        }
+private fun ToolBlockLabel(text: String, theme: ThemeSpec) {
+    Text(
+        text.uppercase(),
+        color = theme.muted.copy(alpha = 0.85f),
+        fontSize = 9.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.7.sp,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+}
+
+/** Monospace output in its own well, capped in height so a long build log cannot swallow the chat. */
+@Composable
+private fun ToolBlock(text: String, theme: ThemeSpec) {
+    val shown = if (text.length > 40_000) text.take(40_000) + "\n…" else text
+    Box(
+        Modifier.fillMaxWidth().heightIn(max = 260.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(theme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Text(shown, color = theme.ink.copy(alpha = 0.9f), style = Ui.code)
     }
 }
 
+/**
+ * Tool results arrive as JSON (often `[{"text": "..."}]`). Unwrap that once so the
+ * card shows the command's own output instead of escaped JSON.
+ */
+private fun toolText(raw: String): String {
+    val trimmed = raw.trim()
+    if (!trimmed.startsWith("[") || !trimmed.contains("\"text\"")) return raw
+    val unwrapped = runCatching {
+        val array = org.json.JSONArray(trimmed)
+        buildString {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val text = item.optString("text")
+                if (text.isNotBlank()) append(text)
+            }
+        }
+    }.getOrNull()
+    return unwrapped?.ifBlank { raw } ?: raw
+}
+
+private fun looksLikeDiff(text: String): Boolean {
+    if (!text.contains('\n')) return false
+    var plus = 0
+    var minus = 0
+    for (line in text.lineSequence().take(120)) {
+        when {
+            line.startsWith("@@") -> return true
+            line.startsWith("+") && !line.startsWith("+++") -> plus++
+            line.startsWith("-") && !line.startsWith("---") -> minus++
+        }
+    }
+    return plus > 0 && minus > 0
+}
+
+private val ADD_BG = Color(0x1F3FB950)
+private val DEL_BG = Color(0x1FF85149)
+private val ADD_INK = Color(0xFF4CC38A)
+private val DEL_INK = Color(0xFFF08C86)
+
+/** Unified diff: green additions, red removals, muted hunk headers. */
+@Composable
+private fun DiffBlock(text: String, theme: ThemeSpec) {
+    val lines = text.lineSequence().take(600).toList()
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 300.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(theme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 6.dp),
+    ) {
+        for (line in lines) {
+            val (background, ink) = when {
+                line.startsWith("@@") -> theme.brand.copy(alpha = 0.10f) to theme.brand
+                line.startsWith("+") && !line.startsWith("+++") -> ADD_BG to ADD_INK
+                line.startsWith("-") && !line.startsWith("---") -> DEL_BG to DEL_INK
+                line.startsWith("diff --git") || line.startsWith("index ") -> Color.Transparent to theme.muted
+                else -> Color.Transparent to theme.ink.copy(alpha = 0.85f)
+            }
+            Text(
+                line.ifBlank { " " },
+                color = ink,
+                style = Ui.code,
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+                softWrap = false,
+                modifier = Modifier.fillMaxWidth().background(background).padding(horizontal = 10.dp),
+            )
+        }
+    }
+}
 // ---------------------------------------------------------------- composer
 
 @Composable

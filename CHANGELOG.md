@@ -1,4 +1,10 @@
-## Bridge 2.10.6 / Desktop 0.9.19 / Android 1.0.27 — Bolk 4: verktøyskjermene i samme tone
+## Bridge 2.10.7 / Desktop 0.9.20 / Android 1.0.28 — Bolk 5: meldingskort og diff
+
+- Desktop: verktøykort med kommando og resultat i egne blokker, statusprikk og hover.
+  Resultatet pakkes ut av JSON, så man ser kommandoutskriften i stedet for rå JSON.
+- Desktop: diff-rendering med grønne tillegg, røde slettinger og dempede hunk-hoder.
+- Desktop: resonneringsraden er en rolig, kollapset linje med venstre regel i stedet for
+  et kort; brukerboblen bruker skallets raised-tone.
 
 - Desktop: felles verktøylinje uten egen bakgrunn og uten harde skiller — tilbakepilen har
   hover, tittelen bruker appens blekk- og dempede farger, og underteksten er lik skallet.
