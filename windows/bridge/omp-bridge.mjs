@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.11.5";
+const VERSION = "2.11.6";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4819,6 +4819,12 @@ async function handle(req, res) {
           }
         }
         let runtime = await getRuntime(cwd, { sessionFile: target?.file });
+        const usageGuard = runtime.state?.contextUsage || {};
+        const ctxTokens = Number(usageGuard.tokens || 0);
+        const ctxWindow = Number(usageGuard.contextWindow || 0);
+        if (ctxWindow > 0 && ctxTokens > ctxWindow) {
+          return json(res, 409, { error: `Konteksten er full (${Math.round(ctxTokens / 1000)}K av ${Math.round(ctxWindow / 1000)}K). Start en ny samtale for å fortsette.` });
+        }
         if (runtime.modelSelectionPending) return json(res, 409, { error: "Vent til modellbyttet er ferdig." });
         if (runtime.working && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
         const activity = sessionActivity(runtime);

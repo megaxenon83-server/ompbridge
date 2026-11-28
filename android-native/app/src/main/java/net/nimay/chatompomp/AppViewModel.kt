@@ -787,6 +787,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- actions
 
     fun send(text: String) {
+        if (contextWindow > 0 && contextTokens > contextWindow) {
+            error = tr(
+                "Konteksten er full ($contextTokens av $contextWindow tok). Start en ny samtale for å fortsette.",
+                "The context is full ($contextTokens of $contextWindow tokens). Start a new chat to continue.",
+            )
+            return
+        }
         val p = pairing ?: return
         if (text.isBlank() || activeFile.isBlank()) return
         val optimistic = Entry(id = "local-" + System.currentTimeMillis(), role = "user", text = text, timestamp = System.currentTimeMillis())

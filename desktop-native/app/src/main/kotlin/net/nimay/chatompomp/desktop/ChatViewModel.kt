@@ -674,6 +674,10 @@ class ChatViewModel {
     // ---------------------------------------------------------------- actions
 
     fun send(text: String) {
+        if (contextWindow > 0 && contextTokens > contextWindow) {
+            error = "Konteksten er full ($contextTokens av $contextWindow tok). Start en ny samtale for å fortsette."
+            return
+        }
         val value = text.trim()
         if (value.isBlank() || activeFile.isBlank()) return
         val optimistic = Entry(
