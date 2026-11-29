@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Delete
@@ -266,6 +267,7 @@ fun MainApp(vm: AppViewModel) {
         "plugins" -> { PluginsScreen(vm, onBack = { screen = "chat" }); return }
         "projects" -> { ProjectsScreen(vm, onBack = { screen = "chat" }); return }
         "providers" -> { ProvidersScreen(vm, onBack = { screen = "chat" }); return }
+        "settings" -> { SettingsScreen(vm, onBack = { screen = "chat" }, onOpenPlugins = { screen = "plugins" }); return }
         "tools" -> { ToolsScreen(vm = vm, onBack = { screen = "chat" }, onOpen = { screen = it }); return }
         "files" -> { FilesScreen(vm, onBack = { screen = "tools" }); return }
         "git" -> { GitScreen(vm, onBack = { screen = "tools" }); return }
@@ -493,6 +495,10 @@ private fun DrawerContent(
     var menuFor by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<SessionInfo?>(null) }
     var deleteTarget by remember { mutableStateOf<SessionInfo?>(null) }
+    val openScreen: (String) -> Unit = { target ->
+        scope.launch { drawerState.close() }
+        onOpenScreen(target)
+    }
 
     val projects = vm.sessions.map { it.projectName }.distinct().sorted()
     val filtered = vm.sessions.filter {
@@ -603,12 +609,13 @@ private fun DrawerContent(
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            SidebarIcon(Icons.Filled.PlayCircle, "Rutiner") { onOpenScreen("routines") }
-            SidebarIcon(Icons.Filled.Folder, "Filer") { onOpenScreen("files") }
-            SidebarIcon(Icons.Filled.AccountTree, "Git") { onOpenScreen("git") }
-            SidebarIcon(Icons.Filled.Terminal, "Terminal") { onOpenScreen("terminal") }
-            SidebarIcon(Icons.Filled.PhoneAndroid, "Enheter") { onOpenScreen("devices") }
-            SidebarIcon(Icons.Filled.Settings, "Verktøy") { onOpenScreen("tools") }
+            SidebarIcon(Icons.Filled.PlayCircle, "Rutiner") { openScreen("routines") }
+            SidebarIcon(Icons.Filled.Folder, "Filer") { openScreen("files") }
+            SidebarIcon(Icons.Filled.AccountTree, "Git") { openScreen("git") }
+            SidebarIcon(Icons.Filled.Terminal, "Terminal") { openScreen("terminal") }
+            SidebarIcon(Icons.Filled.PhoneAndroid, "Enheter") { openScreen("devices") }
+            SidebarIcon(Icons.Filled.Build, "Verktøy") { openScreen("tools") }
+            SidebarIcon(Icons.Filled.Settings, "Innstillinger") { openScreen("settings") }
         }
     }
     renameTarget?.let { target ->
@@ -1985,4 +1992,83 @@ fun PcDialog(vm: AppViewModel, onDismiss: () -> Unit, onAdd: () -> Unit) {
             TextButton(onClick = onDismiss) { Text(t("Lukk", "Close")) }
         },
     )
+}
+
+@Composable
+fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Unit) {
+    var showThemes by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Tilbake", "Back"))
+            }
+            Text(
+                t("Innstillinger", "Settings"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            Label(t("SPRÅK / LANGUAGE", "LANGUAGE"))
+            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceChip("Norsk", vm.lang == AppLang.NB) { vm.selectLang(AppLang.NB) }
+                ChoiceChip("English", vm.lang == AppLang.EN) { vm.selectLang(AppLang.EN) }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("UTSEENDE", "APPEARANCE"))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable { showThemes = true }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t("Tema", "Theme"), modifier = Modifier.weight(1f))
+                Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(vm.theme.brand))
+                Spacer(Modifier.width(6.dp))
+                Text(vm.theme.name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("KONTEKST", "CONTEXT"))
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("Light context", "Light context"), modifier = Modifier.weight(1f))
+                Switch(checked = vm.chatLight, onCheckedChange = { vm.chooseChatLight(it) })
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("ARBEIDSMODUS", "WORK MODE"))
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (option in listOf("chat" to "Chat", "plan" to "Plan", "build" to "Bygg")) {
+                    ChoiceChip(option.second, vm.chatMode == option.first) { vm.chooseChatMode(option.first) }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("UTVIDELSER", "EXTENSIONS"))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onOpenPlugins() }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t("Plugins og skills", "Plugins and skills"), modifier = Modifier.weight(1f))
+                Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Chat OMP OMP · v" + BuildConfig.VERSION_NAME,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+    if (showThemes) ThemeSheet(vm, onDismiss = { showThemes = false })
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

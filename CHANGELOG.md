@@ -1,3 +1,15 @@
+## Bridge 2.15.1 / Desktop 0.9.35 / Android 1.0.45 — Innstillinger tilbake, modellbytte fikset
+
+- Android: **Innstillinger-skjerm** med språk, **tema-velger**, light context, arbeidsmodus og
+  plugins. Den gamle innstillingene var blitt utilgjengelig da tannhjulet forsvant fra
+  skrivefeltet, så tema-velgeren «manglet».
+- Android: **modellbytte uten aktiv samtale** henger ikke lenger på «Henter modeller …»:
+  listen hentes for siste prosjekt, og mangler det prosjekt får man en tydelig beskjed.
+- Android: skuffen lukkes når man åpner en skjerm, så tilbake går rett til samtalen.
+- Android: 401/403-håndteringen kjører nå på hovedtråden, så paringsvarselet ikke kan
+  krasje appen.
+- Verifisert på emulator: Innstillinger → Tema viser alle temaene; bytte til gpt-oss:20b og
+  inkling-2-mini-polystrata oppdaterer modellmerket uten krasj.
 ## Bridge 2.15.0 / Desktop 0.9.35 / Android 1.0.43 — flere PC-er, sveip tilbake og paringsvern
 
 - Android: **flere PC-er er tilbake**. Skuffen har «PC-er» med liste, aktiv markering,

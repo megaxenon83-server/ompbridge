@@ -39,7 +39,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
-        bridge.onUnauthorized = { if (pairing != null) pairingExpired = true }
+        bridge.onUnauthorized = {
+            runCatching {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    if (pairing != null) pairingExpired = true
+                }
+            }
+        }
     }
     var sessions by mutableStateOf<List<SessionInfo>>(emptyList())
         private set
@@ -426,10 +432,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadModels() {
-        if (pairing == null || activeCwd.isBlank()) return
+        if (pairing == null) return
+        val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+        if (cwd.isBlank()) {
+            models = emptyList()
+            error = tr("Velg en samtale først, så kan du bytte modell.", "Open a chat first to switch models.")
+            return
+        }
         viewModelScope.launch {
             runCatching {
-                val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
+                val data = bridge.get("/api/models", mapOf("cwd" to cwd))
                 val array = data.optJSONArray("models")
                 models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 if (activeProvider.isNotBlank() && activeModelId.isNotBlank()) syncThinking(activeProvider, activeModelId)
@@ -462,12 +474,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun chooseModel(provider: String, modelId: String, name: String) {
-        if (activeCwd.isBlank()) return
+        val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+        if (cwd.isBlank()) {
+            error = tr("Velg en samtale først, så kan du bytte modell.", "Open a chat first to switch models.")
+            return
+        }
         viewModelScope.launch {
             modelSwitchText = tr("Bytter til $name …", "Switching to $name …")
             runCatching {
                 bridge.post("/api/model", JSONObject().apply {
-                    put("cwd", activeCwd)
+                    put("cwd", cwd)
                     put("provider", provider)
                     put("modelId", modelId)
                     if (activeFile.isNotBlank()) put("file", activeFile)
