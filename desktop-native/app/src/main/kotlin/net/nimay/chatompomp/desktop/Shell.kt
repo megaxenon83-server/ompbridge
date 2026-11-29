@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -1049,6 +1050,19 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     }
                 }
             }
+            if (vm.assistantNotice.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(theme.raised.copy(alpha = 0.6f))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(vm.assistantNotice, color = theme.muted, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { vm.clearAssistantNotice() }, modifier = Modifier.size(20.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = null, tint = theme.muted, modifier = Modifier.size(12.dp))
+                    }
+                }
+            }
             androidx.compose.runtime.LaunchedEffect(vm.modelSwitchText) {
                 val ready = vm.modelSwitchText.startsWith("Modell klar") || vm.modelSwitchText.startsWith("Skyen er klar")
                 if (ready) {
@@ -1130,6 +1144,26 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                             }
                         }
                         Spacer(Modifier.weight(1f))
+                        if (vm.assistantListening) {
+                            AssistantWave(vm, theme)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Surface(
+                            onClick = { vm.toggleAssistantMic() },
+                            shape = CircleShape,
+                            color = if (vm.assistantListening) theme.brand.copy(alpha = 0.22f) else theme.raised,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.Mic,
+                                    contentDescription = t("Snakk", "Speak"),
+                                    tint = if (vm.assistantListening) theme.brand else theme.muted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
                         Surface(
                             onClick = { if (working) vm.stop() else vm.send(vm.draft) },
                             shape = CircleShape,
@@ -1148,6 +1182,23 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AssistantWave(vm: ChatViewModel, theme: ThemeSpec) {
+    val level = vm.assistantLevel
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val weights = floatArrayOf(0.5f, 1f, 0.7f)
+        weights.forEach { weight ->
+            val height = (3f + level * 13f * weight).dp
+            Box(
+                Modifier.width(2.5.dp).height(height)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(theme.brand.copy(alpha = 0.85f)),
+            )
+            Spacer(Modifier.width(2.dp))
         }
     }
 }

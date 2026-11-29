@@ -1393,6 +1393,99 @@ class ChatViewModel {
         if (value.length > 64) value = value.take(64).trimEnd() + " …"
         return value.replaceFirstChar { char -> if (char.isLowerCase()) char.titlecase() else char.toString() }
     }
+
+    // ------------------------------------------------------------- assistenten
+
+    var assistantReady by mutableStateOf(false)
+        private set
+    var assistantListening by mutableStateOf(false)
+        private set
+    var assistantLevel by mutableStateOf(0f)
+        private set
+    var assistantBusy by mutableStateOf(false)
+        private set
+    var assistantNotice by mutableStateOf("")
+        private set
+
+    private val assistantMic = AssistantAudio.Mic()
+    private var assistantLevelJob: Job? = null
+
+    fun clearAssistantNotice() { assistantNotice = "" }
+
+    /** Ett trykk: hun lytter. Ett trykk til: stopp, hoer etter og fyll utkastet. */
+    fun toggleAssistantMic() {
+        if (assistantBusy) return
+        if (assistantListening) {
+            finishAssistantCapture()
+            return
+        }
+        scope.launch {
+            assistantBusy = true
+            assistantNotice = ""
+            var reachable = false
+            runCatching { bridge.post("/assistant/start") }
+                .onSuccess { reachable = it.optJSONObject("engine")?.optBoolean("reachable") == true }
+                .onFailure { assistantNotice = it.message ?: "Assistenten svarer ikke." }
+            assistantReady = reachable
+            assistantBusy = false
+            if (!reachable) {
+                if (assistantNotice.isBlank()) assistantNotice = "Assistenten svarer ikke."
+                return@launch
+            }
+            if (!assistantMic.start()) {
+                assistantNotice = "Fant ingen mikrofon."
+                return@launch
+            }
+            assistantListening = true
+            assistantLevelJob?.cancel()
+            assistantLevelJob = scope.launch {
+                while (assistantListening) {
+                    assistantLevel = assistantMic.level
+                    delay(50)
+                }
+                assistantLevel = 0f
+            }
+        }
+    }
+
+    private fun finishAssistantCapture() {
+        val wav = assistantMic.stop()
+        assistantListening = false
+        assistantLevel = 0f
+        assistantLevelJob?.cancel()
+        assistantLevelJob = null
+        if (wav.size < 4000) {
+            assistantNotice = "Det ble ingen tale - proev igjen."
+            return
+        }
+        scope.launch {
+            assistantBusy = true
+            runCatching {
+                val body = JSONObject().apply { put("audio", java.util.Base64.getEncoder().encodeToString(wav)) }
+                val heard = bridge.post("/assistant/transcribe", body)
+                val text = heard.optString("text").trim()
+                if (text.isBlank()) throw IllegalStateException("Hoerte ikke noe som kunne tolkes.")
+                updateDraft(if (draft.isBlank()) text else draft.trimEnd() + " " + text)
+            }.onFailure { assistantNotice = it.message ?: "Kunne ikke transkribere." }
+            assistantBusy = false
+        }
+    }
+
+    /** Leser en tekst hoyt i hennes stemme. Stopper eventuell avspilling foerst. */
+    fun speakAssistant(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        scope.launch {
+            runCatching {
+                val spoken = bridge.post("/assistant/say", JSONObject().apply { put("text", clean.take(4000)) })
+                val b64 = spoken.optString("audio")
+                if (b64.isBlank()) throw IllegalStateException("Fikk ingen lyd fra assistenten.")
+                AssistantAudio.play(java.util.Base64.getDecoder().decode(b64))
+            }.onFailure { assistantNotice = it.message ?: "Kunne ikke lese opp." }
+        }
+    }
+
+    fun stopAssistantSpeech() = AssistantAudio.stopPlayback()
 }
 
 // ANSI/OSC escapes from the PTY are decoration we cannot render, so they are
