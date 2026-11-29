@@ -24,6 +24,7 @@ object AssistantAudio {
         private var line: TargetDataLine? = null
         private var sourceRate = TARGET_RATE
         private val raw = ByteArrayOutputStream()
+        private val lock = Any()
         @Volatile private var running = false
         private var worker: Thread? = null
 
@@ -63,7 +64,7 @@ object AssistantAudio {
                 while (running) {
                     val read = try { mic.read(buffer, 0, buffer.size) } catch (_: Exception) { -1 }
                     if (read <= 0) { Thread.sleep(10); continue }
-                    raw.write(buffer, 0, read)
+                    synchronized(lock) { raw.write(buffer, 0, read) }
                     var sum = 0.0
                     var i = 0
                     while (i + 1 < read) {
@@ -89,7 +90,15 @@ object AssistantAudio {
             }
             line = null
             level = 0f
-            val pcm = raw.toByteArray()
+            val pcm = synchronized(lock) { raw.toByteArray() }
+            val downsample = sourceRate / TARGET_RATE
+            val converted = if (downsample <= 1) pcm else averageDown(pcm, downsample)
+            return wav(converted, TARGET_RATE)
+        }
+
+        /** WAV med det som er tatt opp saa langt - uten aa stoppe opptaket. */
+        fun snapshotWav(): ByteArray {
+            val pcm = synchronized(lock) { raw.toByteArray() }
             val downsample = sourceRate / TARGET_RATE
             val converted = if (downsample <= 1) pcm else averageDown(pcm, downsample)
             return wav(converted, TARGET_RATE)

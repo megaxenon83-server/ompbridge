@@ -1447,24 +1447,45 @@ class ChatViewModel {
     fun clearAssistantNotice() { assistantNotice = "" }
 
     /** Ett trykk: hun lytter. Ett trykk til: stopp, hoer etter og fyll utkastet. */
+    private var listeningJob: Job? = null
+    private var partialJob: Job? = null
+    @Volatile private var partialBusy = false
+
+    /**
+     * Ett trykk: hun lytter. Du snakker, teksten vokser mens du snakker, hun
+     * sender selv naar du blir stille, svarer hoeyt og lytter igjen.
+     */
     fun toggleAssistantMic() {
-        if (assistantBusy) return
         if (assistantListening) {
-            finishAssistantCapture()
+            finishUtterance(send = true)
             return
         }
+        startListening()
+    }
+
+    fun stopAssistantConversation() {
+        assistantListening = false
+        listeningJob?.cancel()
+        listeningJob = null
+        partialJob?.cancel()
+        partialJob = null
+        partialBusy = false
+        assistantMic.cancel()
+        assistantLevel = 0f
+        AssistantAudio.stopPlayback()
+        phase(AssistantPhase.Idle)
+    }
+
+    private fun startListening() {
+        if (assistantListening) return
         scope.launch {
-            assistantBusy = true
             assistantNotice = ""
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
-            var reachable = false
-            runCatching { bridge.post("/assistant/start") }
-                .onSuccess { reachable = it.optJSONObject("engine")?.optBoolean("reachable") == true }
-                .onFailure { assistantNotice = it.message ?: "Assistenten svarer ikke." }
+            val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
+            val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantReady = reachable
-            assistantBusy = false
             if (!reachable) {
-                if (assistantNotice.isBlank()) assistantNotice = "Assistenten svarer ikke."
+                assistantNotice = "Assistenten svarer ikke."
                 phase(AssistantPhase.Idle)
                 return@launch
             }
@@ -1474,45 +1495,93 @@ class ChatViewModel {
                 return@launch
             }
             assistantListening = true
-            phase(AssistantPhase.Listening, "Lytter – trykk igjen når du er ferdig")
             voiceUntil = System.currentTimeMillis() + 120_000
-            assistantLevelJob?.cancel()
-            assistantLevelJob = scope.launch {
-                while (assistantListening) {
-                    assistantLevel = assistantMic.level
-                    delay(50)
-                }
-                assistantLevel = 0f
-            }
+            phase(AssistantPhase.Listening, "Lytter – bare snakk")
+            listeningJob = scope.launch { listenLoop() }
         }
     }
 
-    private fun finishAssistantCapture() {
-        val wav = assistantMic.stop()
-        assistantListening = false
+    private suspend fun listenLoop() {
+        var heard = false
+        var silence = 0
+        var quiet = 0
+        var ticks = 0
+        while (assistantListening) {
+            delay(60)
+            ticks += 1
+            val level = assistantMic.level
+            assistantLevel = level
+            if (level > 0.08f) {
+                heard = true
+                silence = 0
+                quiet = 0
+            } else {
+                quiet += 60
+                if (heard) silence += 60
+            }
+            // hver 1,2 s: vis det hun har hoert saa langt
+            if (heard && ticks % 20 == 0) requestPartial()
+            if (heard && silence >= 700) {
+                finishUtterance(send = true)
+                return
+            }
+            if (!heard && quiet >= 15_000) {
+                // ingen tale paa 15 sekunder - slipp mikrofonen
+                stopAssistantConversation()
+                return
+            }
+        }
         assistantLevel = 0f
-        assistantLevelJob?.cancel()
-        assistantLevelJob = null
+    }
+
+    /** Delvis transkribering mens du snakker, saa teksten vokser i feltet. */
+    private fun requestPartial() {
+        if (partialBusy) return
+        val wav = assistantMic.snapshotWav()
+        if (wav.size < 12000) return
+        partialBusy = true
+        partialJob = scope.launch {
+            runCatching {
+                val heard = bridge.post("/assistant/transcribe", JSONObject().apply {
+                    put("audio", java.util.Base64.getEncoder().encodeToString(wav))
+                })
+                val text = heard.optString("text").trim()
+                if (text.isNotBlank() && assistantListening) updateDraft(text)
+            }
+            partialBusy = false
+        }
+    }
+
+    private fun finishUtterance(send: Boolean) {
+        if (!assistantListening) return
+        assistantListening = false
+        listeningJob?.cancel()
+        listeningJob = null
+        partialJob?.cancel()
+        partialJob = null
+        partialBusy = false
+        val wav = assistantMic.stop()
+        assistantLevel = 0f
         if (wav.size < 4000) {
-            assistantNotice = "Det ble ingen tale – prøv igjen."
             phase(AssistantPhase.Idle)
             return
         }
         scope.launch {
-            assistantBusy = true
             phase(AssistantPhase.Transcribing, "Tolker det du sa …")
-            runCatching {
-                val body = JSONObject().apply { put("audio", java.util.Base64.getEncoder().encodeToString(wav)) }
-                val heard = bridge.post("/assistant/transcribe", body)
-                val text = heard.optString("text").trim()
-                if (text.isBlank()) throw IllegalStateException("Hørte ikke noe som kunne tolkes.")
-                updateDraft(if (draft.isBlank()) text else draft.trimEnd() + " " + text)
+            val text = runCatching {
+                val heard = bridge.post("/assistant/transcribe", JSONObject().apply {
+                    put("audio", java.util.Base64.getEncoder().encodeToString(wav))
+                })
+                heard.optString("text").trim()
+            }.getOrNull().orEmpty()
+            if (text.isBlank()) {
+                assistantNotice = "Hørte ikke noe – prøv igjen."
                 phase(AssistantPhase.Idle)
-            }.onFailure {
-                assistantNotice = it.message ?: "Kunne ikke transkribere."
-                phase(AssistantPhase.Idle)
+                return@launch
             }
-            assistantBusy = false
+            updateDraft(text)
+            phase(AssistantPhase.Idle)
+            if (send) send(text)
         }
     }
 
@@ -1532,6 +1601,8 @@ class ChatViewModel {
                 phase(AssistantPhase.Speaking, "Leser opp – snakk hvis du vil avbryte")
                 AssistantAudio.play(java.util.Base64.getDecoder().decode(b64)) {
                     if (assistantPhase == AssistantPhase.Speaking) phase(AssistantPhase.Idle)
+                    // I talemodus gaar hun rett tilbake til aa lytte etter svaret.
+                    if (isVoiceMode() && !assistantListening) startListening()
                 }
                 watchForBargeIn()
             }.onFailure {
