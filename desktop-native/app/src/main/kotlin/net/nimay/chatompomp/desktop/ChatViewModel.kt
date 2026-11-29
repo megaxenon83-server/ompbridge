@@ -1427,6 +1427,7 @@ class ChatViewModel {
     // broen holder motoren varm. Innenfor vinduet leses svar hoeyt.
     private var voiceUntil = 0L
     private var fillerJob: Job? = null
+    private var bargeJob: Job? = null
 
     fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil
 
@@ -1502,6 +1503,7 @@ class ChatViewModel {
                 val b64 = spoken.optString("audio")
                 if (b64.isBlank()) throw IllegalStateException("Fikk ingen lyd fra assistenten.")
                 AssistantAudio.play(java.util.Base64.getDecoder().decode(b64))
+                watchForBargeIn()
             }.onFailure { assistantNotice = it.message ?: "Kunne ikke lese opp." }
         }
     }
@@ -1513,7 +1515,52 @@ class ChatViewModel {
         if (text.isNotBlank()) speakAssistant(text)
     }
 
-    fun stopAssistantSpeech() = AssistantAudio.stopPlayback()
+    /**
+     * Mens hun snakker: lytter paa mikrofonen og kutter henne naar du tar ordet.
+     * Med headsett er lekkasjen maalt ca. 47 dB under talen, saa terskelen kan
+     * ligge godt over stoygulvet uten aa utloese paa henne selv.
+     */
+    private fun watchForBargeIn() {
+        if (!isVoiceMode()) return
+        bargeJob?.cancel()
+        bargeJob = scope.launch {
+            if (!assistantMic.start()) return@launch
+            var hits = 0
+            try {
+                while (AssistantAudio.isPlaying) {
+                    delay(60)
+                    if (assistantMic.level > 0.15f) {
+                        hits++
+                        if (hits >= 2) {
+                            AssistantAudio.stopPlayback()
+                            // Hun ble avbrutt: mikrofonen fortsetter, og du avslutter
+                            // opptaket med samme knapp som vanlig.
+                            assistantListening = true
+                            voiceUntil = System.currentTimeMillis() + 120_000
+                            assistantLevelJob?.cancel()
+                            assistantLevelJob = scope.launch {
+                                while (assistantListening) {
+                                    assistantLevel = assistantMic.level
+                                    delay(50)
+                                }
+                                assistantLevel = 0f
+                            }
+                            return@launch
+                        }
+                    } else {
+                        hits = 0
+                    }
+                }
+            } finally {
+                if (!assistantListening) assistantMic.cancel()
+            }
+        }
+    }
+
+    fun stopAssistantSpeech() {
+        bargeJob?.cancel()
+        AssistantAudio.stopPlayback()
+    }
 }
 
 // ANSI/OSC escapes from the PTY are decoration we cannot render, so they are
