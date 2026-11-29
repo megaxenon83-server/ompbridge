@@ -1016,6 +1016,21 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
     var composerFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Ui.ContentMax).fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
+            if (vm.assistantStep.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val pulsing = vm.assistantPhase != AssistantPhase.Ready &&
+                        vm.assistantPhase != AssistantPhase.Listening
+                    Box(
+                        Modifier.size(7.dp).clip(CircleShape)
+                            .background(if (pulsing) theme.brand else theme.brand.copy(alpha = 0.45f)),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(vm.assistantStep, color = theme.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (vm.error.isNotBlank()) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp)

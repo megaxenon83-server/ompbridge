@@ -21,6 +21,9 @@ import org.json.JSONObject
  * Everything the UI reads is Compose state, so a frame arriving from the bridge
  * repaints the chat without any adapter layer.
  */
+/** Hva assistenten holder paa med, vist rett over skrivefeltet. */
+enum class AssistantPhase { Idle, Starting, Ready, Listening, Transcribing, Thinking, Speaking }
+
 class ChatViewModel {
 
     val prefs = Prefs()
@@ -684,6 +687,7 @@ class ChatViewModel {
         busy = true
         draft = ""
         prefs.saveDraft(activeFile, "")
+        if (isVoiceMode()) phase(AssistantPhase.Thinking, "Tenker …")
         // I talemodus sier hun et kort fyllord hvis svaret lar vente paa seg.
         fillerJob?.cancel()
         if (isVoiceMode()) {
@@ -1420,6 +1424,15 @@ class ChatViewModel {
         private set
     var assistantNotice by mutableStateOf("")
         private set
+    var assistantPhase by mutableStateOf(AssistantPhase.Idle)
+        private set
+    var assistantStep by mutableStateOf("")
+        private set
+
+    private fun phase(next: AssistantPhase, step: String = "") {
+        assistantPhase = next
+        assistantStep = step
+    }
 
     private val assistantMic = AssistantAudio.Mic()
     private var assistantLevelJob: Job? = null
@@ -1443,6 +1456,7 @@ class ChatViewModel {
         scope.launch {
             assistantBusy = true
             assistantNotice = ""
+            phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
             var reachable = false
             runCatching { bridge.post("/assistant/start") }
                 .onSuccess { reachable = it.optJSONObject("engine")?.optBoolean("reachable") == true }
@@ -1451,13 +1465,16 @@ class ChatViewModel {
             assistantBusy = false
             if (!reachable) {
                 if (assistantNotice.isBlank()) assistantNotice = "Assistenten svarer ikke."
+                phase(AssistantPhase.Idle)
                 return@launch
             }
             if (!assistantMic.start()) {
                 assistantNotice = "Fant ingen mikrofon."
+                phase(AssistantPhase.Idle)
                 return@launch
             }
             assistantListening = true
+            phase(AssistantPhase.Listening, "Lytter – trykk igjen når du er ferdig")
             voiceUntil = System.currentTimeMillis() + 120_000
             assistantLevelJob?.cancel()
             assistantLevelJob = scope.launch {
@@ -1477,18 +1494,24 @@ class ChatViewModel {
         assistantLevelJob?.cancel()
         assistantLevelJob = null
         if (wav.size < 4000) {
-            assistantNotice = "Det ble ingen tale - proev igjen."
+            assistantNotice = "Det ble ingen tale – prøv igjen."
+            phase(AssistantPhase.Idle)
             return
         }
         scope.launch {
             assistantBusy = true
+            phase(AssistantPhase.Transcribing, "Tolker det du sa …")
             runCatching {
                 val body = JSONObject().apply { put("audio", java.util.Base64.getEncoder().encodeToString(wav)) }
                 val heard = bridge.post("/assistant/transcribe", body)
                 val text = heard.optString("text").trim()
-                if (text.isBlank()) throw IllegalStateException("Hoerte ikke noe som kunne tolkes.")
+                if (text.isBlank()) throw IllegalStateException("Hørte ikke noe som kunne tolkes.")
                 updateDraft(if (draft.isBlank()) text else draft.trimEnd() + " " + text)
-            }.onFailure { assistantNotice = it.message ?: "Kunne ikke transkribere." }
+                phase(AssistantPhase.Idle)
+            }.onFailure {
+                assistantNotice = it.message ?: "Kunne ikke transkribere."
+                phase(AssistantPhase.Idle)
+            }
             assistantBusy = false
         }
     }
@@ -1497,20 +1520,33 @@ class ChatViewModel {
     fun speakAssistant(text: String) {
         val clean = text.trim()
         if (clean.isBlank()) return
+        // Aldri les opp brukerens egen tekst - da hoeres det ut som ekko.
+        val lastUser = messages.lastOrNull { it.role == "user" }?.text?.trim()
+        if (lastUser != null && clean == lastUser) return
         scope.launch {
+            phase(AssistantPhase.Thinking, "Lager lyd …")
             runCatching {
                 val spoken = bridge.post("/assistant/say", JSONObject().apply { put("text", clean.take(4000)) })
                 val b64 = spoken.optString("audio")
                 if (b64.isBlank()) throw IllegalStateException("Fikk ingen lyd fra assistenten.")
-                AssistantAudio.play(java.util.Base64.getDecoder().decode(b64))
+                phase(AssistantPhase.Speaking, "Leser opp – snakk hvis du vil avbryte")
+                AssistantAudio.play(java.util.Base64.getDecoder().decode(b64)) {
+                    if (assistantPhase == AssistantPhase.Speaking) phase(AssistantPhase.Idle)
+                }
                 watchForBargeIn()
-            }.onFailure { assistantNotice = it.message ?: "Kunne ikke lese opp." }
+            }.onFailure {
+                assistantNotice = it.message ?: "Kunne ikke lese opp."
+                phase(AssistantPhase.Idle)
+            }
         }
     }
 
     /** Leser det siste svaret hoeyt, men bare naar talemodus er aktiv. */
     private fun speakLastAnswer() {
-        if (!isVoiceMode()) return
+        if (!isVoiceMode()) {
+            phase(AssistantPhase.Idle)
+            return
+        }
         val text = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
         if (text.isNotBlank()) speakAssistant(text)
     }
