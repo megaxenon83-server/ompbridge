@@ -353,6 +353,7 @@ const ASSISTANT = {
   startCommand: String(CONFIG.assistant.startCommand || ""),
 };
 const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [] };
+let assistantIdleTimer = null;
 
 function assistantWarm() {
   return Date.now() < assistantState.warmUntil;
@@ -362,6 +363,64 @@ function assistantTouch() {
   assistantState.warmUntil = Date.now() + ASSISTANT.idleMinutes * 60_000;
   assistantState.lastUsed = Date.now();
   assistantState.lastError = "";
+  scheduleAssistantIdle();
+}
+
+/** Slipper assistentmodellen naar talemodus er over, saa kortet blir ledig. */
+async function unloadAssistantModel() {
+  if (!ASSISTANT.model) return false;
+  try {
+    await fetch("http://127.0.0.1:11434/api/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: ASSISTANT.model, keep_alive: 0 }),
+      signal: AbortSignal.timeout(15000),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Naar de to minuttene er ute: last ut talemotoren og gi plassen tilbake til
+ * OMP-serverne vi tok den fra. Kalles av en liten vakt hvert 15. sekund.
+ */
+async function endAssistantIdle() {
+  if (!assistantState.warmUntil || Date.now() < assistantState.warmUntil) return;
+  assistantState.warmUntil = 0;
+  if (assistantIdleTimer) {
+    clearInterval(assistantIdleTimer);
+    assistantIdleTimer = null;
+  }
+  let unloaded = false;
+  try {
+    unloaded = (await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 })).ok;
+  } catch {
+    // motoren kan allerede ha sluppet modellen
+  }
+  const modelDropped = await unloadAssistantModel();
+  const restarted = [];
+  for (const id of assistantState.unloadedServers.slice()) {
+    const server = (localModels.loadManagedServers() || []).find((item) => item.id === id);
+    if (!server) continue;
+    try {
+      await localModels.startManagedServer(server);
+      restarted.push(id);
+    } catch (error) {
+      log("warn", `Kunne ikke starte ${id} igjen: ${error.message}`);
+    }
+  }
+  assistantState.unloadedServers = [];
+  log("info", `Talemodus utloep: talemotor ${unloaded ? "lastet ut" : "var ikke lastet"}` +
+    `${modelDropped ? ", assistentmodellen sluppet" : ""}` +
+    `${restarted.length ? `; startet ${restarted.join(", ")}` : ""}`);
+}
+
+function scheduleAssistantIdle() {
+  if (assistantIdleTimer) return;
+  assistantIdleTimer = setInterval(() => { endAssistantIdle().catch(() => {}); }, 15_000);
+  if (assistantIdleTimer.unref) assistantIdleTimer.unref();
 }
 
 function assistantHost() {
@@ -3410,6 +3469,13 @@ async function handle(req, res) {
 
       case "POST /assistant/stop": {
         assistantState.warmUntil = 0;
+        // Slipp stemmemodellen og gi plassen tilbake med en gang.
+        try {
+          await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 });
+        } catch {
+          // allerede lastet ut
+        }
+        await unloadAssistantModel();
         // Gi plassen tilbake: start de serverne vi lastet ut da talemodus startet.
         const restarted = [];
         for (const id of assistantState.unloadedServers.slice()) {
