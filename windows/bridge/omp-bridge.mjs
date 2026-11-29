@@ -420,19 +420,17 @@ async function gpuUsedMb() {
 }
 
 /**
- * Frigjoer GPU-en foer assistenten tar over: avbryter og laster ut
- * llama.cpp-serverne broen har startet, og ber Ollama slippe modellene sine.
- * Uten detta ligger OMP-modellen og talemotoren om hverandre paa samme kort.
+ * Frigjoer GPU-en foer assistenten tar over.
+ *
+ * Bare Ollama slippes. llama.cpp-serverne som OMP selv bruker (Inkling m.fl.)
+ * roeres ikke: de er leverandoeren til den kjoerende samtalen, og aa avbryte dem
+ * midt i en runde gir «method POST must have a request body» tilbake til appen.
+ * Er en OMP-runde i gang, gjor vi ingenting i det hele tatt.
  */
 async function releaseOmpModels() {
   const released = [];
-  try {
-    const result = await localModels.forceReleaseGpu();
-    const lease = result && result.lease;
-    if (lease && (lease.model || lease.id)) released.push({ engine: "llama.cpp", model: lease.model || lease.id });
-  } catch (error) {
-    log("warn", `Kunne ikke frigjoere llama.cpp: ${error.message}`);
-  }
+  const busy = [...runtimes.values()].some((runtime) => runtime.working);
+  if (busy) return released;
   try {
     const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(1500) })).json();
     for (const item of ps.models || []) {
