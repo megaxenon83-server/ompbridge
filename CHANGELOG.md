@@ -1,3 +1,13 @@
+## Bridge 2.15.4 / Desktop 0.9.35 / Android 1.0.49 — krasjet ved sending er funnet og fikset
+
+- **Rotårsak til CTD:** `send()` la den optimistiske brukermeldingen inn **to ganger**, så
+  `LazyColumn` fikk to like nøkler («Key "local-…user" was already used») og appen krasjet
+  i layout-passet. Dette skjedde typisk rett etter et modellbytte.
+- Fikset: duplikat-innsettingen er fjernet, optimistiske id-er er unike, og listas nøkler
+  tåler duplikater.
+- Android: sending mens et modellbytte fortsatt pågår venter nå på at byttet blir ferdig i
+  stedet for å feile med «Vent til modellbyttet er ferdig».
+- Verifisert: velg gpt-oss → skriv → send → svar mottatt, appen kjører (ingen FATAL).
 ## Bridge 2.15.3 / Desktop 0.9.35 / Android 1.0.47 — roligere skuff
 
 - Android: den fullpakkede ikonstripen nederst i skuffen er erstattet av tre rene rader

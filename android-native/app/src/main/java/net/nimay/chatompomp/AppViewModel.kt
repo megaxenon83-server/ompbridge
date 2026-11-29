@@ -30,6 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val bridge = BridgeClient(app)
+    private var localSeq = 0
 
     var pairing by mutableStateOf(bridge.pairing)
         private set
@@ -875,8 +876,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val p = pairing ?: return
         if (text.isBlank() || activeFile.isBlank()) return
-        val optimistic = Entry(id = "local-" + System.currentTimeMillis(), role = "user", text = text, timestamp = System.currentTimeMillis())
-        messages = messages + optimistic
+        val optimistic = Entry(id = "local-" + System.currentTimeMillis() + "-" + (localSeq++), role = "user", text = text, timestamp = System.currentTimeMillis())
         messages = messages + optimistic
         modelSwitchText = ""
         modelMetrics = null
@@ -916,7 +916,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             runCatching {
-                bridge.post("/api/prompt", JSONObject().apply {
+                val promptBody = JSONObject().apply {
                     put("cwd", activeCwd)
                     put("file", activeFile)
                     put("text", promptText)
@@ -928,7 +928,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             put("level", thinkingLevel)
                         })
                     }
-                })
+                }
+                // A model switch can still be finishing; wait for it instead of failing the send.
+                var attempt = 0
+                while (true) {
+                    try {
+                        bridge.post("/api/prompt", promptBody)
+                        break
+                    } catch (e: Exception) {
+                        val msg = e.message.orEmpty()
+                        if (attempt < 8 && (msg.contains("modellbytte") || msg.contains("modellbyttet"))) {
+                            attempt++
+                            kotlinx.coroutines.delay(1000)
+                            continue
+                        }
+                        throw e
+                    }
+                }
             }.onFailure {
                 error = it.message ?: "Kunne ikke sende."
                 busy = false

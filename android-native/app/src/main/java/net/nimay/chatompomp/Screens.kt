@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -683,7 +684,7 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
         vm.todoPhases?.let { phases -> item { TodoPanel(phases) } }
-        items(vm.messages, key = { it.id + it.role }) { entry -> EntryRow(entry) }
+        itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + entry.role + "-" + index }) { _, entry -> EntryRow(entry) }
         vm.turnCards.forEach { card -> item { TurnCard(vm, card) } }
         vm.projectChecks.forEach { check -> item { ProjectCheckRow(check) } }
         if (vm.noticeText.isNotBlank()) item { NoticeRow(vm, vm.noticeText) }
