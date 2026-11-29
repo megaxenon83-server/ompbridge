@@ -475,65 +475,6 @@ fun DevicesScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 }
 
-// ------------------------------------------------------------------ voice
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun VoiceScreen(vm: AppViewModel, onBack: () -> Unit) {
-    LaunchedEffect(Unit) { vm.loadVoice() }
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            ToolBar(t("Tale", "Voice"), onBack, actions = {
-                IconButton(onClick = { vm.loadVoice() }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Oppdater")
-                }
-            })
-        },
-    ) { padding ->
-        val engines = vm.voiceEngines?.optJSONObject("engines")
-        val local = vm.voiceLocal
-        LazyColumn(
-            modifier = Modifier.padding(padding).fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item {
-                Text(
-                    "Lokal tale: " + (if (local?.optBoolean("ready") == true) "klar" else "ikke klar"),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-            item { SectionTitle(t("MOTORER", "ENGINES")) }
-            val keys = engines?.keys()?.asSequence()?.toList() ?: emptyList()
-            if (keys.isEmpty()) item { Muted(t("Ingen motorer funnet.", "No engines found.")) }
-            items(keys) { key ->
-                val engine = engines?.optJSONObject(key) ?: return@items
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(engine.optString("name").ifBlank { key }, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            (if (engine.optBoolean("installed")) "Installert" else "Ikke installert") +
-                                " · " + engine.optString("hardware") + " · " + engine.optString("lang"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-            item { SectionTitle(t("TEST", "TEST")) }
-            item {
-                TextButton(onClick = { vm.speak("Hei fra Chat OMP OMP") }) {
-                    Text(t("Les opp en testsetning", "Speak a test sentence"))
-                }
-            }
-        }
-    }
-}
-
 // ------------------------------------------------------------------ wake-on-lan
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -591,7 +532,6 @@ fun ToolsScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) 
                 "Git" to "git",
                 "Terminal" to "terminal",
                 "Enheter" to "devices",
-                "Tale" to "voice",
                 "Wake-on-LAN" to "wol",
                 "Modeller og nøkler" to "providers",
             )
@@ -606,7 +546,6 @@ fun ToolsScreen(vm: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) 
                             "git" -> t("Git", "Git")
                             "terminal" -> t("Terminal", "Terminal")
                             "devices" -> t("Enheter", "Devices")
-                            "voice" -> t("Tale", "Voice")
                             "wol" -> t("Wake-on-LAN", "Wake-on-LAN")
                             "providers" -> t("Modeller og nøkler", "Models and keys")
                             else -> tool.first

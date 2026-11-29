@@ -231,7 +231,7 @@ fun MainApp(vm: AppViewModel) {
 
     val screenParent = when (screen) {
         "sources", "routine" -> "routines"
-        "files", "git", "terminal", "devices", "voice", "wol" -> "tools"
+        "files", "git", "terminal", "devices", "wol" -> "tools"
         else -> "chat"
     }
     BackHandler(
@@ -277,7 +277,6 @@ fun MainApp(vm: AppViewModel) {
         "git" -> { GitScreen(vm, onBack = { screen = "tools" }); return }
         "terminal" -> { TerminalScreen(vm, onBack = { screen = "tools" }); return }
         "devices" -> { DevicesScreen(vm, onBack = { screen = "tools" }); return }
-        "voice" -> { VoiceScreen(vm, onBack = { screen = "tools" }); return }
         "wol" -> { WolScreen(vm, onBack = { screen = "tools" }); return }
     }
 

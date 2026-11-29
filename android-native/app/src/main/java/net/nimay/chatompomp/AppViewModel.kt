@@ -95,10 +95,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var adbStatus by mutableStateOf<JSONObject?>(null)
         private set
-    var voiceEngines by mutableStateOf<JSONObject?>(null)
-        private set
-    var voiceLocal by mutableStateOf<JSONObject?>(null)
-        private set
     var wolInfo by mutableStateOf<JSONObject?>(null)
         private set
     var approval by mutableStateOf<JSONObject?>(null)
@@ -1101,15 +1097,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadVoice() {
-        viewModelScope.launch {
-            runCatching {
-                voiceEngines = bridge.get("/api/voice/engines")
-                voiceLocal = bridge.get("/api/voice/local")
-            }.onFailure { error = it.message ?: "Kunne ikke hente tale-motorer." }
-        }
-    }
-
     fun loadWol() {
         viewModelScope.launch {
             runCatching { wolInfo = bridge.get("/api/wol/pairing") }
@@ -1131,13 +1118,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (parent.isNotBlank() && parent != trimmed) loadFs(parent)
     }
 
-    fun speak(text: String) {
-        if (text.isBlank()) return
-        viewModelScope.launch {
-            runCatching { bridge.post("/api/voice/speak", JSONObject().apply { put("text", text) }) }
-                .onFailure { error = it.message ?: "Kunne ikke lese opp." }
-        }
-    }
     fun respondApproval(confirmed: Boolean? = null, value: String? = null, allowAlways: Boolean = false, cancelled: Boolean = false, answers: org.json.JSONArray? = null) {
         val pending = approval ?: return
         approval = null
