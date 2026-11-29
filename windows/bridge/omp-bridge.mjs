@@ -301,6 +301,16 @@ function readConfig() {
     projectsFile: cfg.projectsFile || "",
     sessionDir: cfg.sessionDir || "",
     wol: cfg.wol || {},
+    // Nimay-assistenten. Standard er stemmemotoren paa samme maskin, slik at
+    // ingen adresse maa oppgis. Annet sted velges ved installasjon eller senere,
+    // og da er det bare `url` som endres.
+    assistant: {
+      url: String(cfg.assistant?.url || process.env.NIMAY_URL || "http://127.0.0.1:8088"),
+      navn: String(cfg.assistant?.navn || process.env.NIMAY_NAVN || "eier"),
+      pin: String(cfg.assistant?.pin || process.env.NIMAY_PIN || ""),
+      voice: String(cfg.assistant?.voice || (cfg.assistant && cfg.assistant.voice_id) || "kvinne_varm"),
+      idleMinutes: Number(cfg.assistant?.idleMinutes || 2),
+    },
   };
   if (!merged.token) {
     merged.token = crypto.randomBytes(24).toString("hex");
@@ -321,6 +331,94 @@ const CONFIG = readConfig();
 // Apply config overrides for session/project paths
 if (CONFIG.sessionDir) SESSIONS_ROOT = path.resolve(CONFIG.sessionDir);
 if (CONFIG.projectsFile) PROJECTS_FILE = path.resolve(CONFIG.projectsFile);
+
+// --------------------------------------------------------------- assistenten
+// Broen snakker med Nimay-stemmetjeneren over HTTP. Motoren kan kjore paa denne
+// maskinen (standard) eller paa en annen; alt som skiller er `url` i konfig.
+const ASSISTANT = {
+  url: String(CONFIG.assistant.url || "http://127.0.0.1:8088").replace(/\/+$/, ""),
+  navn: String(CONFIG.assistant.navn || "eier"),
+  pin: String(CONFIG.assistant.pin || ""),
+  voice: String(CONFIG.assistant.voice || "kvinne_varm"),
+  idleMinutes: Math.max(1, Number(CONFIG.assistant.idleMinutes) || 2),
+};
+const assistantState = { token: "", warmUntil: 0, lastUsed: 0, lastError: "" };
+
+function assistantWarm() {
+  return Date.now() < assistantState.warmUntil;
+}
+
+function assistantTouch() {
+  assistantState.warmUntil = Date.now() + ASSISTANT.idleMinutes * 60_000;
+  assistantState.lastUsed = Date.now();
+  assistantState.lastError = "";
+}
+
+function assistantHost() {
+  try { return new URL(ASSISTANT.url).host; } catch { return ASSISTANT.url; }
+}
+
+async function assistantHealth() {
+  try {
+    const res = await fetch(ASSISTANT.url + "/api/health", { signal: AbortSignal.timeout(1500) });
+    if (!res.ok) return { reachable: false, error: `HTTP ${res.status}` };
+    const data = await res.json();
+    return { reachable: true, ...data };
+  } catch (error) {
+    return { reachable: false, error: error.message };
+  }
+}
+
+async function assistantToken(force = false) {
+  if (!force && assistantState.token) return assistantState.token;
+  if (!ASSISTANT.pin) throw new Error("assistenten mangler PIN");
+  const res = await fetch(ASSISTANT.url + "/api/login", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ navn: ASSISTANT.navn, pin: ASSISTANT.pin }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`innlogging feilet (HTTP ${res.status})`);
+  const data = await res.json();
+  const token = String(data.token || "");
+  if (!token) throw new Error("assistenten svarte uten token");
+  assistantState.token = token;
+  return token;
+}
+
+async function assistantFetch(pathname, options = {}, retry = true) {
+  const token = await assistantToken(false);
+  const res = await fetch(ASSISTANT.url + pathname, {
+    ...options,
+    headers: { ...(options.headers || {}), authorization: `Bearer ${token}` },
+    signal: options.signal || AbortSignal.timeout(options.timeoutMs || 120000),
+  });
+  if (res.status === 401 && retry) {
+    assistantState.token = "";
+    return assistantFetch(pathname, options, false);
+  }
+  return res;
+}
+
+async function assistantStatus() {
+  const health = await assistantHealth();
+  const warm = assistantWarm();
+  return {
+    ok: true,
+    engine: {
+      kind: "nimay",
+      url: ASSISTANT.url,
+      host: assistantHost(),
+      local: /(^|\/\/)(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(ASSISTANT.url),
+      voice: ASSISTANT.voice,
+      ...health,
+    },
+    warm,
+    warmSecondsLeft: warm ? Math.ceil((assistantState.warmUntil - Date.now()) / 1000) : 0,
+    idleMinutes: ASSISTANT.idleMinutes,
+    lastError: assistantState.lastError,
+  };
+}
 TRASH_ROOT = path.join(SESSIONS_ROOT, "_ompchat-trash");
 
 const GOTIFY_FILE = path.join(HERE, "gotify.json");
@@ -3079,6 +3177,114 @@ async function handle(req, res) {
   try {
 
     switch (route) {
+      // ---------------------------------------------------------- assistenten
+      case "GET /assistant/status": {
+        return json(res, 200, await assistantStatus());
+      }
+
+      case "POST /assistant/start": {
+        const health = await assistantHealth();
+        if (!health.reachable) {
+          assistantState.lastError = health.error || "utilgjengelig";
+          return json(res, 503, {
+            ...(await assistantStatus()),
+            ok: false,
+            error: `Assistenten svarer ikke på ${ASSISTANT.url}`,
+          });
+        }
+        assistantTouch();
+        log("info", `Assistenten er klar (${assistantHost()})`);
+        return json(res, 200, await assistantStatus());
+      }
+
+      case "POST /assistant/stop": {
+        assistantState.warmUntil = 0;
+        log("info", "Assistenten satt til kald");
+        return json(res, 200, {
+          ...(await assistantStatus()),
+          ok: true,
+          // Nimay laster ikke ut modellen sin selv, saa broen kan bare slutte
+          // aa holde den varm. Vil vi ha VRAM tilbake, maa Nimay faa en rute
+          // for det (F4).
+          engineUnloaded: false,
+        });
+      }
+
+      case "POST /assistant/say": {
+        const body = await readBody(req, 4 * 1024 * 1024);
+        const text = String(body.text || "").trim();
+        if (!text) return json(res, 400, { error: "Mangler text" });
+        if (text.length > 4000) return json(res, 400, { error: "For lang tekst (maks 4000 tegn)" });
+        const voice = String(body.voice || ASSISTANT.voice);
+        const started = Date.now();
+        let spoken;
+        try {
+          spoken = await assistantFetch("/api/speak", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ text, voice_id: voice }),
+            timeoutMs: 180000,
+          });
+        } catch (error) {
+          assistantState.lastError = error.message;
+          return json(res, 503, { error: `Assistenten svarte ikke: ${error.message}` });
+        }
+        if (!spoken.ok) {
+          const detail = await spoken.text().catch(() => "");
+          assistantState.lastError = `HTTP ${spoken.status}`;
+          return json(res, 502, { error: `Opplesing feilet (HTTP ${spoken.status})`, detail: detail.slice(0, 300) });
+        }
+        const audio = Buffer.from(await spoken.arrayBuffer());
+        assistantTouch();
+        // Nimay svarer med WAV uten X-Sample-Rate paa denne ruten; les den fra
+        // headeren saa klienten slipper aa tolke WAV selv.
+        const rate = audio.length > 28 && audio.toString("ascii", 0, 4) === "RIFF"
+          ? audio.readUInt32LE(24)
+          : Number(spoken.headers.get("x-sample-rate")) || null;
+        return json(res, 200, {
+          ok: true,
+          voice,
+          audio: audio.toString("base64"),
+          bytes: audio.length,
+          sampleRate: rate,
+          ms: Date.now() - started,
+        });
+      }
+
+      case "POST /assistant/transcribe": {
+        const body = await readBody(req, 32 * 1024 * 1024);
+        const raw = String(body.audio || "").replace(/^data:[^;]+;base64,/, "");
+        if (!raw) return json(res, 400, { error: "Mangler audio (base64 WAV)" });
+        const started = Date.now();
+        let heard;
+        try {
+          heard = await assistantFetch("/api/stt", {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream" },
+            body: Buffer.from(raw, "base64"),
+            timeoutMs: 240000,
+          });
+        } catch (error) {
+          assistantState.lastError = error.message;
+          return json(res, 503, { error: `Assistenten svarte ikke: ${error.message}` });
+        }
+        if (!heard.ok) {
+          const detail = await heard.text().catch(() => "");
+          assistantState.lastError = `HTTP ${heard.status}`;
+          return json(res, 502, { error: `Transkribering feilet (HTTP ${heard.status})`, detail: detail.slice(0, 300) });
+        }
+        const data = await heard.json().catch(() => ({}));
+        assistantTouch();
+        // Nimay bruker norsk nokkel ("tekst"). Broen eksponerer "text" slik
+        // resten av API-et gjoer, og beholder originalen i tillegg.
+        return json(res, 200, {
+          ok: true,
+          ...data,
+          text: String(data.text ?? data.tekst ?? ""),
+          ms: Date.now() - started,
+        });
+      }
+
       case "GET /api/health": {
         return json(res, 200, {
           ok: true,
