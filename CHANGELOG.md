@@ -1,3 +1,7 @@
+## Bridge 2.16.6 / Desktop 0.10.4 / Android 1.1.4 — kopier-ikon og tid paa Desktop
+
+- Desktop: kopier-ikon (hake ved trykk) og klokkeslett under assistentmeldinger, samme som Android.
+- Verifisert: Desktop viser «I DAG»-skille, 10:56/10:57 og kopier-ikon; Android viser «I DAG» + 10:56.
 ## Bridge 2.16.5 / Desktop 0.10.3 / Android 1.1.4 — dato/tid og verifisert
 
 - Dagsskillet bruker naa forrige melding som faktisk har tidsstempel, saa foerste

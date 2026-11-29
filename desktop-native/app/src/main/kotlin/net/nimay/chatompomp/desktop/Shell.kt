@@ -58,6 +58,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -713,6 +715,13 @@ private fun Suggestion(vm: ChatViewModel, text: String) {
     }
 }
 
+private fun copyTextToClipboard(text: String) {
+
+    runCatching {
+        java.awt.Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(java.awt.datatransfer.StringSelection(text), null)
+    }
+}
 @Composable
 private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
     val theme = vm.theme
@@ -742,6 +751,26 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
             if (entry.thinking.isNotBlank()) ReasoningCard(theme, entry)
             if (entry.text.isNotBlank()) {
                 MarkdownText(entry.text, Modifier.fillMaxWidth())
+                var copied by remember(entry.id) { mutableStateOf(false) }
+                androidx.compose.runtime.LaunchedEffect(copied) {
+                    if (copied) { kotlinx.coroutines.delay(1500); copied = false }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.IconButton(
+                        onClick = { copyTextToClipboard(entry.text); copied = true },
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        androidx.compose.material3.Icon(
+                            if (copied) androidx.compose.material.icons.Icons.Filled.Check else androidx.compose.material.icons.Icons.Filled.ContentCopy,
+                            contentDescription = t("Kopier", "Copy"),
+                            tint = if (copied) theme.brand else theme.muted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (entry.timestamp > 0) {
+                        Text(timeLabel(entry.timestamp), color = theme.muted, fontSize = 10.5.sp)
+                    }
+                }
                 if (entry.streaming) Text("▍", color = theme.brand, fontSize = 13.sp)
             }
 
