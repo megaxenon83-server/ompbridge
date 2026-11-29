@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -635,7 +636,13 @@ private fun CodexThread(vm: ChatViewModel) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 18.dp),
             ) {
-                items(vm.messages, key = { it.id }) { entry -> MessageEntry(vm, entry) }
+                itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + index }) { index, entry ->
+                    val prev = vm.messages.getOrNull(index - 1)
+                    if (entry.timestamp > 0 && (prev == null || dayKey(prev.timestamp) != dayKey(entry.timestamp))) {
+                        DaySeparator(dayLabel(entry.timestamp))
+                    }
+                    MessageEntry(vm, entry)
+                }
             }
             if (!atBottom && !vm.busy) {
                 Surface(
@@ -711,17 +718,22 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
     val theme = vm.theme
     when (entry.role) {
         "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = theme.raised,
-                modifier = Modifier.widthIn(max = 560.dp),
-            ) {
-                Text(
-                    entry.text,
-                    color = theme.ink,
-                    style = Ui.body,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
+            Column(horizontalAlignment = Alignment.End) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = theme.raised,
+                    modifier = Modifier.widthIn(max = 560.dp),
+                ) {
+                    Text(
+                        entry.text,
+                        color = theme.ink,
+                        style = Ui.body,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+                if (entry.timestamp > 0) {
+                    Text(timeLabel(entry.timestamp), color = theme.muted, fontSize = 10.5.sp, modifier = Modifier.padding(top = 3.dp, end = 2.dp))
+                }
             }
         }
         "tool" -> ToolEntry(theme, entry)
@@ -731,6 +743,15 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
             if (entry.text.isNotBlank()) {
                 MarkdownText(entry.text, Modifier.fillMaxWidth())
                 if (entry.streaming) Text("▍", color = theme.brand, fontSize = 13.sp)
+            }
+
+            if (entry.timestamp > 0) {
+                Text(
+                    timeLabel(entry.timestamp),
+                    color = theme.muted,
+                    fontSize = 10.5.sp,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
             }
         }
     }
@@ -1345,5 +1366,38 @@ private fun ResizeHandles(controls: WindowControls) {
         grip(ResizeEdge.NE, Modifier.align(Alignment.TopEnd).size(t * 2), Cursor.NE_RESIZE_CURSOR)
         grip(ResizeEdge.SW, Modifier.align(Alignment.BottomStart).size(t * 2), Cursor.SW_RESIZE_CURSOR)
         grip(ResizeEdge.SE, Modifier.align(Alignment.BottomEnd).size(t * 2), Cursor.SE_RESIZE_CURSOR)
+    }
+}
+
+private fun dayKey(ts: Long): String {
+    val c = java.util.Calendar.getInstance()
+    c.timeInMillis = if (ts > 0) ts else System.currentTimeMillis()
+    return "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+}
+
+private fun dayLabel(ts: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+    val sameYear = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
+    val dayDiff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "I dag"
+        sameYear && dayDiff == 1 -> "I går"
+        sameYear -> java.text.SimpleDateFormat("d. MMMM", java.util.Locale.getDefault()).format(java.util.Date(ts))
+        else -> java.text.SimpleDateFormat("d. MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ts))
+    }
+}
+
+private fun timeLabel(ts: Long): String =
+    if (ts <= 0) "" else java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
+
+@Composable
+private fun DaySeparator(label: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label.uppercase(), color = LocalThemeSpec.current.muted, fontSize = 10.5.sp, letterSpacing = 0.6.sp)
     }
 }

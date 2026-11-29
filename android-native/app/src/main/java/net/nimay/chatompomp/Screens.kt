@@ -691,7 +691,13 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
             }
         }
         vm.todoPhases?.let { phases -> item { TodoPanel(phases) } }
-        itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + entry.role + "-" + index }) { _, entry -> EntryRow(entry) }
+        itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + entry.role + "-" + index }) { index, entry ->
+            val prev = vm.messages.getOrNull(index - 1)
+            if (entry.timestamp > 0 && (prev == null || dayKey(prev.timestamp) != dayKey(entry.timestamp))) {
+                DaySeparator(dayLabel(entry.timestamp))
+            }
+            EntryRow(entry)
+        }
         vm.turnCards.forEach { card -> item { TurnCard(vm, card) } }
         vm.projectChecks.forEach { check -> item { ProjectCheckRow(check) } }
         if (vm.noticeText.isNotBlank()) item { NoticeRow(vm, vm.noticeText) }
@@ -728,13 +734,23 @@ private fun EntryRow(entry: Entry) {
     val clipboard = LocalClipboardManager.current
     when (entry.role) {
         "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth(0.86f),
-            ) {
-                Text(entry.text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Column(horizontalAlignment = Alignment.End) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(0.86f),
+                ) {
+                    Text(entry.text, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+                if (entry.timestamp > 0) {
+                    Text(
+                        timeLabel(entry.timestamp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 3.dp, end = 4.dp),
+                    )
+                }
             }
         }
         "tool" -> ToolRow(entry)
@@ -803,6 +819,14 @@ private fun EntryRow(entry: Entry) {
                         contentDescription = t("Kopier", "Copy"),
                         tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(15.dp),
+                    )
+                }
+                if (entry.timestamp > 0) {
+                    Text(
+                        timeLabel(entry.timestamp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
                     )
                 }
             }
@@ -2125,6 +2149,43 @@ private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+        )
+    }
+}
+
+private fun dayKey(ts: Long): String {
+    val c = java.util.Calendar.getInstance()
+    c.timeInMillis = if (ts > 0) ts else System.currentTimeMillis()
+    return "%04d-%02d-%02d".format(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+}
+
+private fun dayLabel(ts: Long): String {
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+    val sameYear = now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR)
+    val dayDiff = now.get(java.util.Calendar.DAY_OF_YEAR) - then.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "I dag"
+        sameYear && dayDiff == 1 -> "I går"
+        sameYear -> java.text.SimpleDateFormat("d. MMMM", java.util.Locale.getDefault()).format(java.util.Date(ts))
+        else -> java.text.SimpleDateFormat("d. MMMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ts))
+    }
+}
+
+private fun timeLabel(ts: Long): String =
+    if (ts <= 0) "" else java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
+
+@Composable
+private fun DaySeparator(label: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

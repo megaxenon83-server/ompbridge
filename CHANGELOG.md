@@ -1,3 +1,9 @@
+## Bridge 2.16.4 / Desktop 0.10.2 / Android 1.1.3 — dato og klokkeslett i chatten
+
+- Begge apper viser naa **dagsskillete** («I DAG», «I GÅR» eller «12. november») foer foerste
+  melding naar dagen skifter, og **klokkeslett (HH:mm)** under hver melding ved siden av
+  kopier-ikonet / under brukerboblen.
+- Meldingsdataene hadde tidligere tidsstempel, men UI-en rendret det aldri.
 ## Bridge 2.16.3 / Desktop 0.10.1 / Android 1.1.2 — rask feil naar sky-modell mangler noekkel
 
 - Bridge: `/api/prompt` avviser umiddelbart (409) naar den aktive modellen er en sky-modell uten
