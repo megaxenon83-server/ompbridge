@@ -313,6 +313,10 @@ function readConfig() {
       token: String(cfg.assistant?.token || process.env.NIMAY_TOKEN || ""),
       voice: String(cfg.assistant?.voice || (cfg.assistant && cfg.assistant.voice_id) || "kvinne_varm"),
       idleMinutes: Number(cfg.assistant?.idleMinutes || 2),
+      // Modellen assistenten bruker. Lastes inn med en gang talemodus starter.
+      model: String(cfg.assistant?.model || process.env.NIMAY_MODEL || "qwen3.5:4b-q8_0"),
+      // Kommando som starter talemotoren hvis den ikke svarer (valgfri).
+      startCommand: String(cfg.assistant?.startCommand || process.env.NIMAY_START || ""),
     },
   };
   if (!merged.token) {
@@ -345,8 +349,10 @@ const ASSISTANT = {
   token: String(CONFIG.assistant.token || ""),
   voice: String(CONFIG.assistant.voice || "kvinne_varm"),
   idleMinutes: Math.max(1, Number(CONFIG.assistant.idleMinutes) || 2),
+  model: String(CONFIG.assistant.model || ""),
+  startCommand: String(CONFIG.assistant.startCommand || ""),
 };
-const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "" };
+const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [] };
 
 function assistantWarm() {
   return Date.now() < assistantState.warmUntil;
@@ -420,22 +426,47 @@ async function gpuUsedMb() {
 }
 
 /**
- * Frigjoer GPU-en foer assistenten tar over.
- *
- * Bare Ollama slippes. llama.cpp-serverne som OMP selv bruker (Inkling m.fl.)
- * roeres ikke: de er leverandoeren til den kjoerende samtalen, og aa avbryte dem
- * midt i en runde gir «method POST must have a request body» tilbake til appen.
- * Er en OMP-runde i gang, gjor vi ingenting i det hele tatt.
+ * Fast regel: naar taleknappen trykkes skal alt som ligger i VRAM ut med en gang,
+ * slik at talemotoren og assistentmodellen faar plassen. Vi bruker hver servers
+ * egen utlastingsmekanisme (unloadManagedModel), som taler baade med PolyStrata
+ * (/v1/unload) og Ollama (keep_alive 0) - aldri lose POST-er mot API-ene.
  */
-async function releaseOmpModels() {
+async function releaseAllVram() {
   const released = [];
-  const busy = [...runtimes.values()].some((runtime) => runtime.working);
-  if (busy) return released;
+  assistantState.unloadedServers = [];
+  let servers = [];
+  try {
+    servers = localModels.loadManagedServers() || [];
+  } catch {
+    servers = [];
+  }
+  for (const server of servers) {
+    try {
+      // Assistentens egen modell skal bli staaende - den er en av dem vi vil ha.
+      if (ASSISTANT.model && server.modelId === ASSISTANT.model) continue;
+      const status = await localModels.serverStatus(server).catch(() => null);
+      if (status && status.loaded === false) continue;
+      try {
+        await localModels.cancelManaged(server);
+      } catch {
+        // ingen aktiv runde aa avbryte
+      }
+      const ok = await localModels.unloadManagedModel(server);
+      if (ok) {
+        released.push({ engine: server.engine || server.provider, model: server.modelId || server.id });
+        assistantState.unloadedServers.push(server.id);
+      }
+    } catch (error) {
+      log("warn", `Kunne ikke laste ut ${server.id}: ${error.message}`);
+    }
+  }
+  // Ollama-modeller som ikke staar i managed-listen
   try {
     const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(1500) })).json();
     for (const item of ps.models || []) {
       const name = item.name || item.model;
       if (!name) continue;
+      if (ASSISTANT.model && name === ASSISTANT.model) continue;
       try {
         await fetch("http://127.0.0.1:11434/api/generate", {
           method: "POST",
@@ -449,9 +480,54 @@ async function releaseOmpModels() {
       }
     }
   } catch {
-    // Ollama kjoerer ikke - da er det ingenting aa frigjoere der
+    // Ollama kjoerer ikke
   }
   return released;
+}
+
+/** Starter talemotoren hvis den ikke svarer, og venter til den er oppe. */
+async function ensureAssistantEngine() {
+  const health = await assistantHealth();
+  if (health.reachable) return { started: false, health };
+  if (!ASSISTANT.startCommand) return { started: false, health };
+  try {
+    const child = spawn(ASSISTANT.startCommand, { shell: true, detached: true, stdio: "ignore", windowsHide: true });
+    child.unref();
+    log("info", "Starter talemotoren");
+  } catch (error) {
+    return { started: false, health, error: error.message };
+  }
+  for (let i = 0; i < 40; i += 1) {
+    await new Promise((done) => setTimeout(done, 1500));
+    const next = await assistantHealth();
+    if (next.reachable) return { started: true, health: next };
+  }
+  return { started: false, health: await assistantHealth() };
+}
+
+/** Laster assistentmodellen (4B) slik at forste svar ikke venter paa den. */
+async function ensureAssistantModel() {
+  if (!ASSISTANT.model) return { model: null, loaded: null };
+  try {
+    await fetch("http://127.0.0.1:11434/api/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: ASSISTANT.model,
+        prompt: "",
+        keep_alive: "10m",
+        // Uten dette arver modellen 65k kontekst (7,2 GB). I talemodus holder
+        // 8k i lange stroek, og da passer stemme + modell med god margin.
+        options: { num_ctx: 8192 },
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+    const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(2000) })).json();
+    const loaded = (ps.models || []).some((item) => (item.name || item.model) === ASSISTANT.model);
+    return { model: ASSISTANT.model, loaded };
+  } catch (error) {
+    return { model: ASSISTANT.model, loaded: false, error: error.message };
+  }
 }
 
 async function assistantStatus() {
@@ -3281,38 +3357,59 @@ async function handle(req, res) {
       }
 
       case "POST /assistant/start": {
-        // Rekkefoelgen er viktig: foerst frigjoer vi kortet, saa sjekker vi at
-        // stemmemotoren svarer. Da deler OMP-modellen og talen plassen uten at
-        // brukeren maa gjore noe.
+        // Fast regel: alt som ligger i VRAM ut foerst, saa talemotor og
+        // assistentmodell inn. Brukeren skal ikke trenge aa gjore noe.
         const beforeMb = await gpuUsedMb();
-        const released = await releaseOmpModels();
-        if (released.length) await new Promise((done) => setTimeout(done, 500));
+        const released = await releaseAllVram();
+        await new Promise((done) => setTimeout(done, 400));
+        const engine = await ensureAssistantEngine();
+        const model = await ensureAssistantModel();
         const afterMb = await gpuUsedMb();
-        const health = await assistantHealth();
-        if (!health.reachable) {
-          assistantState.lastError = health.error || "utilgjengelig";
+        if (!engine.health.reachable) {
+          assistantState.lastError = engine.health.error || "utilgjengelig";
           return json(res, 503, {
             ...(await assistantStatus()),
             ok: false,
             released,
+            model,
+            engineStarted: engine.started,
             vram: { beforeMb, afterMb },
             error: `Assistenten svarer ikke på ${ASSISTANT.url}`,
           });
         }
         assistantTouch();
-        log("info", `Assistenten er klar (${assistantHost()}); lastet ut ${released.length} modell(er), VRAM ${beforeMb ?? "?"} -> ${afterMb ?? "?"} MiB`);
-        return json(res, 200, { ...(await assistantStatus()), released, vram: { beforeMb, afterMb } });
+        const names = released.map((item) => `${item.engine}:${item.model}`).join(", ") || "ingen";
+        log("info", `Talemodus: lastet ut ${names}; talemotor ${engine.started ? "startet" : "var oppe"}; ` +
+          `modell ${model.model || "-"} ${model.loaded ? "lastet" : "ikke lastet"}; VRAM ${beforeMb ?? "?"} -> ${afterMb ?? "?"} MiB`);
+        return json(res, 200, {
+          ...(await assistantStatus()),
+          released,
+          model,
+          engineStarted: engine.started,
+          vram: { beforeMb, afterMb },
+        });
       }
 
       case "POST /assistant/stop": {
         assistantState.warmUntil = 0;
-        log("info", "Assistenten satt til kald");
+        // Gi plassen tilbake: start de serverne vi lastet ut da talemodus startet.
+        const restarted = [];
+        for (const id of assistantState.unloadedServers.slice()) {
+          const server = (localModels.loadManagedServers() || []).find((item) => item.id === id);
+          if (!server) continue;
+          try {
+            await localModels.startManagedServer(server);
+            restarted.push(id);
+          } catch (error) {
+            log("warn", `Kunne ikke starte ${id} igjen: ${error.message}`);
+          }
+        }
+        assistantState.unloadedServers = [];
+        log("info", `Assistenten satt til kald${restarted.length ? `; startet ${restarted.join(", ")}` : ""}`);
         return json(res, 200, {
           ...(await assistantStatus()),
           ok: true,
-          // Nimay laster ikke ut modellen sin selv, saa broen kan bare slutte
-          // aa holde den varm. Vil vi ha VRAM tilbake, maa Nimay faa en rute
-          // for det (F4).
+          restarted,
           engineUnloaded: false,
         });
       }
