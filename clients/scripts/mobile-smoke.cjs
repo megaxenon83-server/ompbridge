@@ -187,9 +187,6 @@ async function setupTurnFixture() {
   const sessionDir = path.join(test, 'sessions');
   const omp = path.join(process.env.LOCALAPPDATA, 'omp', 'omp.exe');
   for (const directory of [bridgeDir, agent, sessionDir]) fs.mkdirSync(directory, { recursive: true });
-  if (process.env.OMP_TEST_VOICE_DIR) {
-    fs.symlinkSync(process.env.OMP_TEST_VOICE_DIR, path.join(path.dirname(bridgeDir), 'voice'), 'junction');
-  }
   fs.copyFileSync(isolatedBridge, path.join(bridgeDir, 'omp-bridge.mjs'));
   fs.copyFileSync(path.join(root, 'turn-changes.cjs'), path.join(bridgeDir, 'omp-turn-changes.cjs'));
   for (const extra of ['omp-workspace.cjs', 'local-models.cjs', 'workspace-extension.mjs', 'adb.cjs', 'project-plugins.mjs', 'skill-catalog.cjs', 'skill-library.cjs', 'device-action.ps1', 'skills']) {
@@ -267,7 +264,7 @@ async function setupTurnFixture() {
       function: { name: tool.name, arguments: JSON.stringify(tool.args) } }] });
     else send({ content: requested ? (messages.some(item => item.tool_call_id === requested[0]) ? 'Plugin tool returned' : 'Plugin missing')
       : data.messages.some(item => JSON.stringify(item.content).includes('data:image/png;base64,'))
-      ? 'Fixture device image received' : prompt.includes('Start ' + marker) || process.env.OMP_TEST_DESKTOP_MIC_WAV ? voiceFixture : 'Fixture OK' });
+      ? 'Fixture device image received' : 'Fixture OK' });
     send({}, tool ? 'tool_calls' : 'stop');
     response.write('data: ' + JSON.stringify({ id: 'turn-sync', object: 'chat.completion.chunk', model: 'stable-turn',
       choices: [], usage: { prompt_tokens: 84, completion_tokens: 16, total_tokens: 100 } }) + '\n\n');
@@ -656,86 +653,9 @@ async function checkChatProfiles(ipc, js) {
       await visible(exact('Send'), 'mobil klar etter ' + labelText);
     }
   }
-  if (process.env.OMP_TEST_VOICE_DIR) {
-    assert((await ipc('voice', { route: '/local' })).ready);
-    for (const [language, text, check] of [
-      ['no', 'Dette er en enkel test av norsk tale.', /test.*norsk|test.*tale/i],
-      ['en', 'This is a simple test of English speech.', /English/i]
-    ]) {
-      const { audio } = await ipc('voice', { route: '/speak', body: { text, language, inline: true } });
-      assert.equal(Buffer.from(audio, 'base64').subarray(0, 4).toString(), 'RIFF');
-      const { text: transcript } = await ipc('voice', { route: '/transcribe', body: { audio, language } });
-      assert.match(transcript, check);
-      console.log(language + ' lokal talesyntese og transkripsjon: ' + transcript);
-    }
-    await ipc('voice', { route: '/stop', body: {} });
-    shell('pm', 'grant', pkg, 'android.permission.RECORD_AUDIO');
-    await tap(exact('Talemodus'), 'start talemodus fra Android');
-    await visible(exact('Lukk talemodus'), 'talemodus har eget vindu');
-    await tap(exact('Start eller stopp tale'), 'start mikrofonen i talevinduet');
-    await visible(exact('Lytter …'), 'Android åpnet mikrofonen');
-    fs.writeFileSync(path.join(test, 'voice-dialog.png'), execFileSync(adb, ['-s', serial, 'exec-out', 'screencap', '-p'],
-      { windowsHide: true, maxBuffer: 10000000 }));
-    console.log('Talevindu i emulatoren: ' + test);
-    await tap(exact('Lukk talemodus'), 'avslutt talemodus fra Android');
-    await until(() => !dump().filter(drawn).some(exact('Lytter …')), 'Android lukket talemodus');
-  }
   await tap(exact('Samtaler'), 'åpne Android-menyen');
   await tap(exact('Innstillinger'), 'åpne Android-innstillinger');
   await visible(exact('Chat OMP OMP · Versjon ' + androidVersion), 'versjonsnummer i Android-innstillinger');
-}
-
-async function checkDesktopVoiceCapture(ipc, js) {
-  const { selected: id } = await ipc('newThread', { project });
-  await ipc('model', { id, provider: 'turn-fixture', modelId: 'stable-turn' });
-  await js(`(async () => { state = await run('state'); await connect(${JSON.stringify(id)}); })()`);
-  const sample = fs.readFileSync(process.env.OMP_TEST_DESKTOP_MIC_WAV).toString('base64');
-  await js(`(async () => {
-    const context = new AudioContext();
-    const bytes = Uint8Array.from(atob(${JSON.stringify(sample)}), character => character.charCodeAt(0));
-    const clip = await context.decodeAudioData(bytes.buffer);
-    const input = context.createMediaStreamDestination();
-    const feed = () => {
-      const source = context.createBufferSource();
-      source.buffer = clip;
-      source.connect(input);
-      source.start(context.currentTime + 0.25);
-    };
-    navigator.mediaDevices.getUserMedia = async () => {
-      await context.resume();
-      feed();
-      return input.stream;
-    };
-    const play = HTMLMediaElement.prototype.play;
-    const pause = HTMLMediaElement.prototype.pause;
-    HTMLMediaElement.prototype.pause = function () {
-      if (this.src.startsWith('data:audio/wav')) window.voiceCapturePaused = true;
-      pause.call(this);
-    };
-    HTMLMediaElement.prototype.play = async function () {
-      await play.call(this);
-      if (this.src.startsWith('data:audio/wav') && !window.voiceCapturePlayed) {
-        window.voiceCapturePlayed = true;
-        feed();
-      }
-    };
-  })()`);
-  await js("document.getElementById('voiceOpen').click()");
-  assert(await js("document.getElementById('voiceDialog').open"));
-  await js("document.getElementById('voiceMode').click()");
-  try {
-    await until(() => js("document.getElementById('timeline').textContent.includes('Fixture OK')"),
-      'nettlesermikrofon, WAV-opptak, Bridge-transkripsjon, OMP-svar', 75000);
-    const { messages } = await ipc('bridgeHistory', id);
-    assert(messages.some(item => item.role === 'user' && /test.*norsk/i.test(item.text)), 'Forventet norsk transkripsjon i chatten.');
-    await until(() => js('window.voiceCapturePlayed === true'), 'WAV-svaret er spilt av');
-    await until(() => js("window.voiceCapturePaused && document.getElementById('voiceDialog').open && document.getElementById('voiceMode').getAttribute('aria-pressed') === 'true'"), 'avbrytelse stanser lyd med talevinduet åpent');
-    await until(async () => (await ipc('bridgeHistory', id)).messages.filter(item => item.role === 'user').length === 2, 'avbrytelsen ble neste melding');
-    console.log('Desktop-tale: lyd ble transkribert og spilt av. Avbrytelsen stoppet lyden og ble neste melding med åpnet talevindu.');
-  } finally {
-    await js("document.getElementById('voiceDialog').close()");
-    await ipc('voice', { route: '/stop', body: {} });
-  }
 }
 
 async function checkActiveThreads(ipc, js) {
@@ -1025,7 +945,6 @@ async function runTest() {
     return;
   }
   if (process.env.OMP_TEST_PAIR_ONLY) return;
-  if (isolatedBridge && process.env.OMP_TEST_DESKTOP_MIC_WAV) { await checkDesktopVoiceCapture(ipc, js); return; }
   if (isolatedBridge && process.env.OMP_TEST_CHAT_PROFILES) { await checkChatProfiles(ipc, js); return; }
   if (isolatedBridge && process.env.OMP_TEST_RELEASE_SYNC) { await checkReleaseSync(ipc, js); return; }
   if (isolatedBridge && process.env.OMP_TEST_SKILL_SCOPE_ONLY) {

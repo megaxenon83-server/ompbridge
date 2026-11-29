@@ -273,7 +273,6 @@ function historyEntries(messages = []) {
 let chatScroll;
 function renderConversation() {
   $('chatModeMenu').hidden = $('lightContextLabel').hidden = !thread()?.shared;
-  $('voiceOpen').hidden = !thread()?.shared;
   const profile = chatProfiles.get(activeId) || view(activeId).chatProfile;
   $('chatMode').value = profile?.mode || 'build';
   $('chatMode').title = 'Arbeidsmodus · ' + $('chatMode').selectedOptions[0].textContent;
@@ -2056,28 +2055,6 @@ $('message').onkeydown = event => {
   }
 };
 $('compose').onsubmit = event => submit(event).catch(report);
-const desktopVoiceMode = window.createVoiceMode({
-  button: $('voiceMode'), indicator: $('voiceStatus'), language: $('voiceLanguage'),
-  request: (route, body) => run('voice', { route, body }),
-  conversation: () => thread()?.shared ? activeId : null,
-  send: async text => {
-    if ($('message').value.trim() || view(activeId).busy) throw new Error('Fullfør oppgaven eller utkastet før du fortsetter med tale.');
-    $('message').value = text;
-    await submit(new Event('submit'));
-  },
-  answer: text => {
-    const current = view(activeId);
-    if (current.busy) return;
-    const index = current.messages.findLastIndex(item => item.role === 'user' && item.text === text);
-    return index >= 0 ? current.messages.slice(index + 1).reverse().find(item => item.role === 'assistant')?.text : undefined;
-  }
-});
-$('voiceOpen').onclick = () => {
-  $('voiceStatus').textContent = 'Trykk på bølgen for å begynne.';
-  $('voiceDialog').showModal();
-};
-$('voiceClose').onclick = () => $('voiceDialog').close();
-$('voiceDialog').addEventListener('close', desktopVoiceMode.stop);
 $('chatMode').onchange = $('lightContext').onchange = () => {
   if (activeId) chatProfiles.set(activeId, { mode: $('chatMode').value, light: $('lightContext').checked });
   $('chatMode').title = 'Arbeidsmodus · ' + $('chatMode').selectedOptions[0].textContent;

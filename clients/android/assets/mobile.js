@@ -1713,29 +1713,6 @@ $('computerPicker').onclick = showComputers;
 $('lightContext').onclick = () => { lightContext = !(lightContext ?? currentProfile?.light ?? false); render(); };
 $('composerSettings').onclick = composerSettings;
 $('chatMode').onchange = () => { chatMode = $('chatMode').value; render(); };
-const voiceMode = window.createVoiceMode({
-  button: $('voiceMode'), indicator: $('voiceStatus'), language: $('voiceLanguage'),
-  request: (route, body) => api('/api/voice' + route, null, body),
-  conversation: () => origin && activeFile,
-  send: async text => {
-    if ($('prompt').value.trim() || streaming || submitting) throw new Error('Fullfør oppgaven eller utkastet før du fortsetter med tale.');
-    $('prompt').value = text;
-    await send(new Event('submit'));
-  },
-  answer: text => {
-    if (streaming || submitting) return;
-    const messages = [...history, ...live];
-    const recent = messages.reverse();
-    const index = recent.findIndex(item => item.role === 'user' && item.text === text);
-    return index >= 0 ? recent.slice(0, index).find(item => item.role === 'assistant')?.text : undefined;
-  }
-});
-$('voiceOpen').onclick = () => {
-  $('voiceStatus').textContent = 'Trykk på bølgen for å begynne.';
-  $('voiceDialog').showModal();
-};
-$('voiceClose').onclick = () => $('voiceDialog').close();
-$('voiceDialog').addEventListener('close', voiceMode.stop);
 $('newBtn').onclick = $('drawerNew').onclick = newThread;
 for (const [id, icon] of [['drawerNew', 'plus'], ['projects', 'folder'], ['computerPicker', 'computers'], ['savedChats', 'archive'], ['git', 'git'],
   ['files', 'file'], ['terminal', 'terminal'], ['settings', 'settings'], ['powerSettings', 'power']]) {

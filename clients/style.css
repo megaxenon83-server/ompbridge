@@ -422,18 +422,6 @@ pre, code, kbd { font-family: var(--code-font, Consolas, monospace); }
 .composer .toolbar #stop { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
 #stop svg { width: 22px; fill: currentColor; }
 .composer .toolbar #send { color: var(--accent-text); background: var(--accent); border-radius: 50%; width: 34px; height: 34px; padding: 0; }
-.composer .toolbar #voiceOpen, #voiceMode {
-  display: grid; place-items: center; flex: none; padding: 0; border: 0; border-radius: 50%;
-  color: var(--accent-text); background: var(--accent);
-}
-#voiceOpen { width: 34px; height: 34px; }
-#voiceOpen svg, #voiceMode svg { width: 52%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#voiceDialog { width: min(400px, calc(100vw - 40px)); border-radius: 24px; }
-#voiceDialog .voice-stage { display: grid; place-items: center; align-content: center; gap: 18px; min-height: 200px; padding: 24px; text-align: center; }
-#voiceMode { width: 84px; height: 84px; box-shadow: 0 0 0 8px var(--panel); }
-#voiceMode[aria-pressed="true"] { box-shadow: 0 0 0 8px var(--panel), 0 0 0 10px var(--accent); }
-#voiceStatus { margin: 0; min-height: 1.5em; color: var(--muted); }
-#voiceDialog footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px 20px; }
 #attachments, #suggestions { grid-column: 1 / -1; }
 #attachments:empty { display: none; }
 #location { font-size: 10px; padding: 2px 5px; }

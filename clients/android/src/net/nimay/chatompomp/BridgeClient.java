@@ -30,14 +30,14 @@ final class BridgeClient {
         "/api/health", "/api/machine/resources", "/api/projects", "/api/projects/registry", "/api/sessions", "/api/session/messages",
         "/api/state", "/api/approval", "/api/models", "/api/omp/providers", "/api/git/status", "/api/git/diff", "/api/git/log",
         "/api/git/branches", "/api/files/read", "/api/fs/list", "/api/events", "/api/omp/turns", "/api/omp/turn-diff",
-        "/api/trash", "/api/omp/workspace/resources", "/api/omp/workspace/plugins", "/api/adb/status", "/api/voice/local"
+        "/api/trash", "/api/omp/workspace/resources", "/api/omp/workspace/plugins", "/api/adb/status"
     );
     private static final Set<String> POST = routes(
         "/api/sessions/open", "/api/sessions/new", "/api/sessions/name", "/api/sessions/archive", "/api/prompt",
         "/api/abort", "/api/ask", "/api/approval", "/api/model", "/api/bash", "/api/git/stage", "/api/git/unstage",
         "/api/git/commit", "/api/projects/create", "/api/projects/move-session", "/api/omp/turn-undo", "/api/trash/restore",
         "/api/projects/register", "/api/omp/workspace/resources", "/api/omp/workspace/plugins", "/api/adb/install",
-        "/api/voice/local", "/api/voice/start", "/api/voice/stop", "/api/voice/transcribe", "/api/voice/speak", "/api/poweroff"
+        "/api/poweroff"
     );
     private final SharedPreferences settings;
     private volatile JSONObject connection;

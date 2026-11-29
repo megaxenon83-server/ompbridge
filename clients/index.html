@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="android/assets/interface.css">
   <script defer src="android/assets/interface.js"></script>
   <script defer src="android/assets/turn-ui.js"></script>
-  <script defer src="android/assets/voice-mode.js"></script>
   <script defer src="project-panel.js"></script>
   <script defer src="app.js"></script>
 </head>
@@ -73,9 +72,6 @@
                 <option value="chat">Chat</option><option value="plan">Plan</option><option value="build" selected>Bygg</option>
               </select>
             </div>
-            <button id="voiceOpen" type="button" aria-label="Talemodus" title="Talemodus" aria-haspopup="dialog">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
-            </button>
             <button id="composerGear" type="button" aria-label="Utvidelser" title="Plugins og skills" aria-haspopup="dialog">⚙</button>
             <button id="stop" type="button" title="Avbryt den aktive OMP-oppgaven" aria-label="Stopp den aktive OMP-oppgaven" hidden>
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
@@ -135,18 +131,6 @@
   <dialog id="workspaceDialog" aria-labelledby="workspaceDialogTitle">
     <header><h2 id="workspaceDialogTitle"></h2><button class="close" aria-label="Lukk">×</button></header>
     <div id="workspaceDialogBody" class="dialog-content"></div>
-  </dialog>
-  <dialog id="voiceDialog" aria-labelledby="voiceTitle">
-    <header><h2 id="voiceTitle">Talemodus</h2><button id="voiceClose" class="quiet-icon" type="button" aria-label="Lukk talemodus">×</button></header>
-    <div class="voice-stage">
-      <button id="voiceMode" type="button" aria-pressed="false" aria-label="Start eller stopp tale">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
-      </button>
-      <p id="voiceStatus" role="status"></p>
-    </div>
-    <footer><label for="voiceLanguage">Talespråk</label>
-      <select id="voiceLanguage"><option value="no">Norsk</option><option value="en">English</option></select>
-    </footer>
   </dialog>
   <dialog id="modeChoices" class="mode-dialog" aria-labelledby="modeTitle">
     <div class="mode-header"><strong id="modeTitle">Arbeidsmodus</strong><button type="button" class="mode-close" aria-label="Lukk">×</button></div>

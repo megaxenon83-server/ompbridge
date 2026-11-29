@@ -154,20 +154,6 @@ small { font-size: 12px; color: var(--muted); }
 .work-dots { display: inline-block; margin-inline-start: 2px; }
 .work-dots i { font-style: normal; animation: work-dot-two 3s step-end infinite; }
 .work-dots i:last-child { animation-name: work-dot-three; }
-#voiceOpen, #voiceMode {
-  flex: none; display: grid; place-items: center;
-  border: 0; border-radius: 50%; aspect-ratio: 1;
-  background: var(--brand); color: var(--surface); padding: 0;
-}
-#voiceOpen { width: 42px; height: 42px; }
-#voiceOpen svg, #voiceMode svg { width: 52%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-#voiceDialog { width: min(420px, calc(100% - 24px)); border-radius: 28px; margin: auto; }
-#voiceDialog .voice-stage { display: grid; place-items: center; align-content: center; gap: 16px; min-height: 240px; padding: 24px; text-align: center; }
-#voiceMode { width: 90px; height: 90px; box-shadow: 0 0 0 9px var(--raised); }
-#voiceMode[aria-pressed="true"] { box-shadow: 0 0 0 12px var(--raised), 0 0 0 14px var(--brand); }
-#voiceStatus { min-height: 1.5em; margin: 0; color: var(--muted); }
-#voiceDialog footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 18px; }
-#voiceLanguage { width: auto; }
 @keyframes work-fade { 0%, 100% { opacity: .36; } 50% { opacity: 1; } }
 @keyframes work-dot-two { 0% { opacity: 0; } 33.333%, 100% { opacity: 1; } }
 @keyframes work-dot-three { 0% { opacity: 0; } 66.667%, 100% { opacity: 1; } }
@@ -211,14 +197,12 @@ footer { padding: 4px 12px 10px; }
 .model-slot { flex: 0 1 auto; min-width: 0; }
 .model-chip { min-height: 30px; height: 30px; padding: 0 10px; white-space: nowrap; border-radius: 999px; background: color-mix(in srgb, white 7%, transparent); border-color: transparent; text-align: left; font-size: 11.5px; }
 #modelBtn { display: block; min-width: 0; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
-#voiceOpen { flex: none; width: 32px; height: 32px; }
 .send { flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; background: var(--brand); color: var(--brand-text); border-color: var(--brand); font-size: 19px; margin-left: 2px; }
 #stop { font-size: 14px; }
 #attachmentChip { padding-left: 8px; overflow-wrap: anywhere; }
 #composerAdvanced { display: none; }
-.composer-gear { margin-left: 2px; }
+.composer-gear { margin-left: auto; }
 .composer-gear svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.composer-controls #voiceOpen { margin-left: auto; }
 .composer-sheet-section { display: grid; gap: 8px; padding: 2px 0 12px; border-bottom: 1px solid var(--border); }
 .composer-sheet-section:last-of-type { border-bottom: 0; }
 .composer-sheet-section h3 { margin: 0; font-size: .82rem; letter-spacing: .02em; text-transform: uppercase; color: var(--muted); }
@@ -433,7 +417,6 @@ body input[type="checkbox"]::before { border-radius: 4px; }
   gap: 4px;
 }
 .model-slot { flex: 1 1 auto; }
-.composer-controls #voiceOpen { margin-left: auto; }
 .composer-controls .send { flex: none; }
 .composer-controls #thinkingLevel { max-width: 8rem; }
 @media (prefers-reduced-motion: reduce) { #status { transition: none; } }

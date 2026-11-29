@@ -47,7 +47,6 @@ Bruk nettsøk for fersk informasjon.|Search the web for current information.
 Undersøk prosjektet og nettet med lesetilgang.|Research the workspace and the web with read-only tools.
 Gjennomfør oppgaven med aktiverte verktøy.|Carry out the task with enabled tools.
 Bygg|Build
-Talemodus|Voice mode
 Melding|Message
 Legg ved bilde|Attach image
 Send melding|Send message
@@ -186,7 +185,6 @@ Spør ved behov|Ask when needed
 Tillat alt|Allow all
 Tillat alt og alltid|Always allow all
 Beholde automatisk godkjenning for nye OMP-runder på denne PC-en?|Keep automatic approval enabled for new OMP turns on this PC?
-Lukk talemodus|Close voice mode
 Avbryt opplesing|Stop reading aloud
 Prøv igjen|Try again
 Lytt|Listen

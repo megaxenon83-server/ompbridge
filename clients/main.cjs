@@ -752,12 +752,6 @@ const handlers = {
       url: release.html_url || 'https://github.com/megaxenon83-server/ompbridge/releases/latest',
     };
   },
-  voice: ({ route, body }) => {
-    if (!['/local', '/start', '/stop', '/transcribe', '/speak'].includes(route)) throw new Error('Ukjent talehandling.');
-    const client = getBridge();
-    if (body === undefined) return client.get('/api/voice' + route);
-    return client.post('/api/voice' + route, body);
-  },
   state: publicState,
   theme: theme => {
     store.theme = theme;

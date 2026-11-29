@@ -23,7 +23,7 @@ fs.cpSync(electron, target, { recursive: true });
 fs.renameSync(path.join(target, 'electron.exe'), path.join(target, name + '.exe'));
 fs.rmSync(path.join(target, 'resources', 'default_app.asar'), { force: true });
 fs.mkdirSync(source, { recursive: true });
-for (const file of ['package.json', 'omp-recovery.yml', 'main.cjs', 'omp.cjs', 'bridge.cjs', 'mobile-pairing.cjs', 'wol-relay.cjs', 'local-models.cjs', 'model-catalogue.cjs', 'providers.cjs', 'workspace.cjs', 'project-panel.cjs', 'project-panel.js', 'preload.cjs', 'index.html', 'style.css', 'app.js', 'tool-filter.mjs', 'turn-changes.cjs', 'android/assets/interface.js', 'android/assets/interface.css', 'android/assets/turn-ui.js', 'android/assets/voice-mode.js', 'android/assets/turn-ui.css', 'scripts/patch-bridge-turns.cjs', 'skills-portal.cjs', 'skills-portal/index.html', 'skills-portal/portal.css', 'skills-portal/portal.js']) {
+for (const file of ['package.json', 'omp-recovery.yml', 'main.cjs', 'omp.cjs', 'bridge.cjs', 'mobile-pairing.cjs', 'wol-relay.cjs', 'local-models.cjs', 'model-catalogue.cjs', 'providers.cjs', 'workspace.cjs', 'project-panel.cjs', 'project-panel.js', 'preload.cjs', 'index.html', 'style.css', 'app.js', 'tool-filter.mjs', 'turn-changes.cjs', 'android/assets/interface.js', 'android/assets/interface.css', 'android/assets/turn-ui.js', 'android/assets/turn-ui.css', 'scripts/patch-bridge-turns.cjs', 'skills-portal.cjs', 'skills-portal/index.html', 'skills-portal/portal.css', 'skills-portal/portal.js']) {
   fs.mkdirSync(path.dirname(path.join(source, file)), { recursive: true });
   fs.copyFileSync(path.join(root, file), path.join(source, file));
 }

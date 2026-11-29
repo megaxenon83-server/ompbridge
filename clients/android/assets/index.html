@@ -10,7 +10,6 @@
   <link rel="stylesheet" href="interface.css">
   <script defer src="interface.js"></script>
   <script defer src="turn-ui.js"></script>
-  <script defer src="voice-mode.js"></script>
   <script defer src="mobile.js"></script>
 </head>
 <body>
@@ -57,9 +56,6 @@
         <button class="icon composer-gear" id="composerSettings" type="button" aria-label="Innstillinger for samtalen" aria-haspopup="dialog" title="Resonnering, kontekst, plugins og skills">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-settings"/></svg>
         </button>
-        <button class="icon" id="voiceOpen" type="button" aria-label="Talemodus" aria-haspopup="dialog">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
-        </button>
         <button class="send" id="stop" type="button" aria-label="Stopp" hidden>■</button>
         <button class="send" id="send" type="submit" aria-label="Send">↑</button>
       </div>
@@ -90,18 +86,6 @@
   </aside>
   <dialog id="sheet"><header><h2 id="sheetTitle"></h2><button class="icon" id="closeSheet" aria-label="Lukk">×</button></header><div id="sheetBody"></div></dialog>
   <dialog id="approval"><header><h2 id="approvalTitle">OMP</h2></header><div id="approvalBody"></div></dialog>
-  <dialog id="voiceDialog" aria-labelledby="voiceTitle">
-    <header><h2 id="voiceTitle">Talemodus</h2><button class="icon" id="voiceClose" type="button" aria-label="Lukk talemodus">×</button></header>
-    <div class="voice-stage">
-      <button id="voiceMode" type="button" aria-pressed="false" aria-label="Start eller stopp tale">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
-      </button>
-      <p id="voiceStatus" role="status"></p>
-    </div>
-    <footer><label for="voiceLanguage">Talespråk</label>
-      <select id="voiceLanguage"><option value="no">Norsk</option><option value="en">English</option></select>
-    </footer>
-  </dialog>
   <dialog id="modeChoices" class="mode-dialog mode-mobile" aria-labelledby="modeTitle">
     <div class="mode-header"><strong id="modeTitle">Arbeidsmodus</strong><button type="button" class="mode-close" aria-label="Lukk">×</button></div>
     <div class="mode-options"></div>
