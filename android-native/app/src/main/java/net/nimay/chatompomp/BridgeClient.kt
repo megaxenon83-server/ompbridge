@@ -213,11 +213,10 @@ class BridgeClient(private val context: Context) {
         withContext(Dispatchers.IO) {
             val url = buildUrl(path, query)
             val builder = Request.Builder().url(url).header("Authorization", "Bearer " + tokenOrThrow())
-            if (body != null) {
-                builder.method(method, body.toString().toRequestBody(JSON))
-            } else {
-                builder.method(method, null)
-            }
+            // OkHttp nekter POST uten body («method POST must have a request body»),
+            // saa vi sender tom JSON - broen tar imot det.
+            val payload = body?.toString() ?: if (method == "POST" || method == "PUT") "{}" else null
+            builder.method(method, payload?.toRequestBody(JSON))
             apiClient.newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string() ?: ""
                 if (response.code == 401 || response.code == 403) {

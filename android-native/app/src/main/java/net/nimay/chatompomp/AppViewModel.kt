@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -750,6 +751,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 busy = false
                 stream = stream.copy(active = false, phase = "")
                 if (!streamingId.isBlank()) finalizeStreaming()
+                speakLastAnswer()
             }
             "model_preparing" -> {
                 val phase = frame.optString("phase")
@@ -872,6 +874,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val p = pairing ?: return
         if (text.isBlank() || activeFile.isBlank()) return
+        if (isVoiceMode()) phase(AssistantPhase.Thinking, tr("Tenker …", "Thinking …"))
         val optimistic = Entry(id = "local-" + System.currentTimeMillis() + "-" + (localSeq++), role = "user", text = text, timestamp = System.currentTimeMillis())
         messages = messages + optimistic
         modelSwitchText = ""
@@ -2136,7 +2139,234 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun enc(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
+
+    // ------------------------------------------------------------- assistenten
+
+    private val assistantMic = AssistantAudio.Mic()
+    private var listenJob: Job? = null
+    private var partialJob: Job? = null
+    private var bargeJob: Job? = null
+    private var voiceUntil = 0L
+    @Volatile private var partialBusy = false
+
+    var assistantPhase by mutableStateOf(AssistantPhase.Idle)
+        private set
+    var assistantStep by mutableStateOf("")
+        private set
+    var assistantListening by mutableStateOf(false)
+        private set
+    var assistantLevel by mutableStateOf(0f)
+        private set
+    var assistantNotice by mutableStateOf("")
+        private set
+
+    private fun phase(next: AssistantPhase, text: String = "") {
+        assistantPhase = next
+        assistantStep = text
+    }
+
+    fun clearAssistantNotice() { assistantNotice = "" }
+
+    private fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil
+
+    /** Ett trykk: hun lytter. Hun sender selv naar du blir stille, og lytter igjen. */
+    fun toggleAssistantMic() {
+        if (assistantListening) {
+            finishUtterance(send = true)
+            return
+        }
+        startListening()
+    }
+
+    fun stopAssistantConversation() {
+        assistantListening = false
+        listenJob?.cancel(); listenJob = null
+        partialJob?.cancel(); partialJob = null
+        bargeJob?.cancel(); bargeJob = null
+        partialBusy = false
+        assistantMic.cancel()
+        assistantLevel = 0f
+        AssistantAudio.stopPlayback()
+        phase(AssistantPhase.Idle)
+    }
+
+    private fun startListening() {
+        if (assistantListening) return
+        viewModelScope.launch {
+            assistantNotice = ""
+            phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
+            val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
+            val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
+            if (!reachable) {
+                assistantNotice = tr("Assistenten svarer ikke.", "The assistant is not responding.")
+                phase(AssistantPhase.Idle)
+                return@launch
+            }
+            if (!assistantMic.start()) {
+                assistantNotice = tr("Fant ingen mikrofon.", "No microphone found.")
+                phase(AssistantPhase.Idle)
+                return@launch
+            }
+            assistantListening = true
+            voiceUntil = System.currentTimeMillis() + 120_000
+            phase(AssistantPhase.Listening, tr("Lytter – bare snakk", "Listening – just speak"))
+            listenJob = viewModelScope.launch { listenLoop() }
+        }
+    }
+
+    private suspend fun listenLoop() {
+        var heard = false
+        var silence = 0
+        var quiet = 0
+        var ticks = 0
+        while (assistantListening) {
+            delay(60)
+            ticks += 1
+            val level = assistantMic.level
+            assistantLevel = level
+            if (level > 0.08f) {
+                heard = true
+                silence = 0
+                quiet = 0
+            } else {
+                quiet += 60
+                if (heard) silence += 60
+            }
+            if (heard && ticks % 20 == 0) requestPartial()
+            if (heard && silence >= 700) {
+                finishUtterance(send = true)
+                return
+            }
+            if (!heard && quiet >= 15_000) {
+                stopAssistantConversation()
+                return
+            }
+        }
+        assistantLevel = 0f
+    }
+
+    private fun requestPartial() {
+        if (partialBusy) return
+        val wav = assistantMic.snapshotWav()
+        if (wav.size < 12000) return
+        partialBusy = true
+        partialJob = viewModelScope.launch {
+            runCatching {
+                val heard = bridge.post(
+                    "/assistant/transcribe",
+                    JSONObject().apply { put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)) },
+                )
+                val text = heard.optString("text").trim()
+                if (text.isNotBlank() && assistantListening) updateDraft(text)
+            }
+            partialBusy = false
+        }
+    }
+
+    private fun finishUtterance(send: Boolean) {
+        if (!assistantListening) return
+        assistantListening = false
+        listenJob?.cancel(); listenJob = null
+        partialJob?.cancel(); partialJob = null
+        partialBusy = false
+        val wav = assistantMic.stop()
+        assistantLevel = 0f
+        if (wav.size < 4000) {
+            phase(AssistantPhase.Idle)
+            return
+        }
+        viewModelScope.launch {
+            phase(AssistantPhase.Transcribing, tr("Tolker det du sa …", "Reading back what you said …"))
+            val text = runCatching {
+                val heard = bridge.post(
+                    "/assistant/transcribe",
+                    JSONObject().apply { put("audio", Base64.encodeToString(wav, Base64.NO_WRAP)) },
+                )
+                heard.optString("text").trim()
+            }.getOrNull().orEmpty()
+            if (text.isBlank()) {
+                assistantNotice = tr("Hørte ikke noe – prøv igjen.", "I did not hear anything – try again.")
+                phase(AssistantPhase.Idle)
+                return@launch
+            }
+            updateDraft(text)
+            phase(AssistantPhase.Idle)
+            if (send) send(text)
+        }
+    }
+
+    /** Leser en tekst hoyt i hennes stemme. */
+    fun speakAssistant(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val lastUser = messages.lastOrNull { it.role == "user" }?.text?.trim()
+        if (lastUser != null && clean == lastUser) return
+        viewModelScope.launch {
+            phase(AssistantPhase.Thinking, tr("Lager lyd …", "Making audio …"))
+            runCatching {
+                val spoken = bridge.post("/assistant/say", JSONObject().apply { put("text", clean.take(4000)) })
+                val b64 = spoken.optString("audio")
+                if (b64.isBlank()) throw IllegalStateException(tr("Fikk ingen lyd.", "No audio."))
+                phase(AssistantPhase.Speaking, tr("Leser opp – snakk hvis du vil avbryte", "Speaking – talk to interrupt"))
+                AssistantAudio.play(Base64.decode(b64, Base64.DEFAULT)) {
+                    if (assistantPhase == AssistantPhase.Speaking) phase(AssistantPhase.Idle)
+                    if (isVoiceMode() && !assistantListening) startListening()
+                }
+                watchForBargeIn()
+            }.onFailure {
+                assistantNotice = it.message ?: tr("Kunne ikke lese opp.", "Could not speak.")
+                phase(AssistantPhase.Idle)
+            }
+        }
+    }
+
+    /** Kutter henne naar du tar ordet, og fortsetter opptaket. */
+    private fun watchForBargeIn() {
+        if (!isVoiceMode()) return
+        bargeJob?.cancel()
+        bargeJob = viewModelScope.launch {
+            if (!assistantMic.start()) return@launch
+            var hits = 0
+            try {
+                while (AssistantAudio.isPlaying) {
+                    delay(60)
+                    if (assistantMic.level > 0.15f) {
+                        hits++
+                        if (hits >= 2) {
+                            AssistantAudio.stopPlayback()
+                            assistantListening = true
+                            voiceUntil = System.currentTimeMillis() + 120_000
+                            phase(AssistantPhase.Listening, tr("Lytter – bare snakk", "Listening – just speak"))
+                            listenJob = viewModelScope.launch { listenLoop() }
+                            return@launch
+                        }
+                    } else {
+                        hits = 0
+                    }
+                }
+            } finally {
+                if (!assistantListening) assistantMic.cancel()
+            }
+        }
+    }
+
+    private fun speakLastAnswer() {
+        if (!isVoiceMode()) {
+            phase(AssistantPhase.Idle)
+            return
+        }
+        val text = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
+        if (text.isNotBlank()) speakAssistant(text)
+    }
+
+    fun stopAssistantSpeech() {
+        bargeJob?.cancel()
+        AssistantAudio.stopPlayback()
+    }
 }
 
 /** Arbeidsmodusene bridgen godtar i chatProfile.mode. */
 private val CHAT_MODES = setOf("chat", "plan", "build")
+
+/** Hva assistenten holder paa med, vist over skrivefeltet. */
+enum class AssistantPhase { Idle, Starting, Listening, Transcribing, Thinking, Speaking }
