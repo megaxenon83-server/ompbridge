@@ -637,7 +637,7 @@ private fun CodexThread(vm: ChatViewModel) {
                 contentPadding = PaddingValues(vertical = 18.dp),
             ) {
                 itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + index }) { index, entry ->
-                    val prev = vm.messages.getOrNull(index - 1)
+                    val prev = vm.messages.subList(0, index).lastOrNull { it.timestamp > 0 }
                     if (entry.timestamp > 0 && (prev == null || dayKey(prev.timestamp) != dayKey(entry.timestamp))) {
                         DaySeparator(dayLabel(entry.timestamp))
                     }

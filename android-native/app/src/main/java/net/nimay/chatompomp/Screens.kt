@@ -692,7 +692,7 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
         }
         vm.todoPhases?.let { phases -> item { TodoPanel(phases) } }
         itemsIndexed(vm.messages, key = { index, entry -> entry.id + "-" + entry.role + "-" + index }) { index, entry ->
-            val prev = vm.messages.getOrNull(index - 1)
+            val prev = vm.messages.subList(0, index).lastOrNull { it.timestamp > 0 }
             if (entry.timestamp > 0 && (prev == null || dayKey(prev.timestamp) != dayKey(entry.timestamp))) {
                 DaySeparator(dayLabel(entry.timestamp))
             }

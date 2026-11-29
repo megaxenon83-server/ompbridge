@@ -1,3 +1,8 @@
+## Bridge 2.16.5 / Desktop 0.10.3 / Android 1.1.4 — dato/tid og verifisert
+
+- Dagsskillet bruker naa forrige melding som faktisk har tidsstempel, saa foerste
+  tidsstemplede melding alltid faar «I DAG»/«I GÅR»/dato.
+- Verifisert: Android viser «I DAG» + 10:56 ved meldingene; Desktop viser «I GÅR» + 14:36.
 ## Bridge 2.16.4 / Desktop 0.10.2 / Android 1.1.3 — dato og klokkeslett i chatten
 
 - Begge apper viser naa **dagsskillete** («I DAG», «I GÅR» eller «12. november») foer foerste
