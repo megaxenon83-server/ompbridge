@@ -53,7 +53,7 @@ Versions live in three places and can move independently:
 
 - If an app is unchanged, ship its **previous** build as-is — never omit it.
 - The `.github/workflows/build-release.yml` in this repository is currently
-  oriented at the older product line (the `android-source` Compose app and the
-  Linux bridge) and does not yet build OMP Desktop or the Chat OMP OMP WebView
+  oriented at the older product line (the 4.2.x Compose app and the Linux
+  bridge) and does not yet build OMP Desktop or the Chat OMP OMP WebView
   APK. Prefer the local build + `assemble-release.mjs` flow above until that
   workflow is updated to match.
