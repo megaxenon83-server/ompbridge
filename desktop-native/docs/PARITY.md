@@ -75,8 +75,8 @@ modell og «Koble fra».
       `GET /api/omp/providers` (maskert visning, legg til/bytt/slett).
 - [ ] **Lokale modeller**: `GET /api/local/models`, `POST /api/local/models/
       start|stop|switch`.
-- [ ] **Tale**: `GET/POST /api/voice/local`, `POST /api/voice/select`,
-      `POST /api/voice/install`, `POST /api/voice/settings`.
+- [ ] **Tale**: den gamle motoren er fjernet i F0. Nimay-assistenten kommer
+      som egen motor (`/assistant/start|stop|status|transcribe|say`, F1).
 - [ ] **Wake-on-LAN**: `GET /api/wol/pairing`, `GET/POST /api/wol/config`.
 - [ ] **Plugins og skills**: `GET/POST /api/omp/workspace/plugins`,
       `GET/POST /api/omp/workspace/resources` (egen skjerm i Android).

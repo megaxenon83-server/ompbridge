@@ -58,8 +58,8 @@ drawer (Filer, Git, Terminal, Enheter, Tale):
       Ctrl+C, clear, restart, kill on leave.
 - [x] **Enheter** — `/api/adb/status` (installed/running/version/devices) and
       `/api/adb/install`.
-- [x] **Tale** — `/api/voice/local`, `/api/voice/engines`, start/stop and
-      `/api/voice/speak` test line.
+- [ ] **Tale** — fjernet i F0 sammen med den gamle Piper/Whisper-motoren.
+      Kommer tilbake som Nimay-assistenten (`/assistant/*` i bridgen, F1–F3).
 
 Still missing before `clients/` can retire: plugins/skills screen, turn-change
 cards, project checks, regenerate, Wake-on-LAN, QR pairing, voice capture
@@ -200,9 +200,6 @@ WS   /ws/terminal             ?id=   (Authorization header, JSON input frames)
 POST /api/terminal/kill       {id}
 GET  /api/adb/status
 POST /api/adb/install
-GET  /api/voice/local
-GET  /api/voice/engines
-POST /api/voice/start|stop|speak
 ```
 
 The bridge in `windows/bridge/` is **not** modified by this phase, and neither is
