@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.16.2";
+const VERSION = "2.16.3";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -5094,6 +5094,18 @@ async function handle(req, res) {
           }
         }
         let runtime = await getRuntime(cwd, { sessionFile: target?.file });
+        // Cloud models without a key would otherwise hang until the provider times out.
+        {
+          const localProviders = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio"]);
+          const runtimeModel = runtime.state?.model || {};
+          const runtimeProvider = String(runtimeModel.provider || "").toLowerCase();
+          if (runtimeProvider && !localProviders.has(runtimeProvider)) {
+            const saved = (CONFIG.providers || {})[runtimeProvider] || {};
+            if (!saved.apiKey && !saved.key) {
+              return json(res, 409, { error: `Modellen ${runtimeModel.id || ""} krever API-nøkkel for ${runtimeProvider}. Legg den inn i Innstillinger → Leverandører.` });
+            }
+          }
+        }
         const usageGuard = runtime.state?.contextUsage || {};
         const ctxTokens = Number(usageGuard.tokens || 0);
         const ctxWindow = Number(usageGuard.contextWindow || 0);

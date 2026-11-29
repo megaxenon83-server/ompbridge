@@ -1,3 +1,9 @@
+## Bridge 2.16.3 / Desktop 0.10.1 / Android 1.1.2 — rask feil naar sky-modell mangler noekkel
+
+- Bridge: `/api/prompt` avviser umiddelbart (409) naar den aktive modellen er en sky-modell uten
+  API-noekkel, i stedet for aa henge til leverandoeren timer ut.
+- Verifisert: bytte til DeepSeek uten noekkel gir 409 paa 0 sekunder.
+- Stabilitet: 5/5 runder mot gpt-oss:20b, 2 s per runde, stabil resident, ingen lease-lekkasje.
 ## Bridge 2.16.2 / Desktop 0.10.1 / Android 1.1.2 — gyldig standardtema
 
 - Desktop og Android: standardtemaet var fortsatt `omp`, en palett som ikke finnes lenger, saa
