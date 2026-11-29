@@ -82,7 +82,6 @@ try {
             token = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
             approvalMode = 'always-ask'
             allowBash = $false
-            voice = @{ enabled = $false }
         }
         $config | ConvertTo-Json | Set-Content -LiteralPath $configFile -Encoding UTF8
     }
