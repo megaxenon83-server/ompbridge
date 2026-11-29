@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,8 +37,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +67,10 @@ fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
     var modelText by remember { mutableStateOf("") }
     var showPull by remember { mutableStateOf(false) }
     var deleteModel by remember { mutableStateOf<String?>(null) }
+    var chat by remember { mutableStateOf(listOf<Pair<Boolean, String>>()) }
+    var chatInput by remember { mutableStateOf("") }
+    var chatBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -73,6 +80,60 @@ fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
             Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
         ) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        t("MODELLASSISTENT", "MODEL ASSISTANT"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    for ((fromUser, line) in chat.takeLast(6)) {
+                        Text(
+                            (if (fromUser) "Du: " else "Assistent: ") + line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (fromUser) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = chatInput,
+                            onValueChange = { chatInput = it },
+                            singleLine = true,
+                            placeholder = { Text(t("Spør om modeller …", "Ask about models …")) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = !chatBusy && chatInput.isNotBlank(),
+                            onClick = {
+                                val text = chatInput.trim()
+                                chatInput = ""
+                                chat = chat + (true to text)
+                                chatBusy = true
+                                scope.launch {
+                                    runCatching {
+                                        val arr = org.json.JSONArray()
+                                        for ((fromUser, line) in chat) {
+                                            arr.put(org.json.JSONObject().apply {
+                                                put("role", if (fromUser) "user" else "assistant")
+                                                put("content", line)
+                                            })
+                                        }
+                                        val data = vm.bridge.post("/api/assistant/chat", org.json.JSONObject().put("messages", arr))
+                                        chat = chat + (false to data.optString("reply"))
+                                    }.onFailure { chat = chat + (false to (it.message ?: "Feil")) }
+                                    chatBusy = false
+                                }
+                            },
+                        ) { Text(t("Send", "Send")) }
+                    }
+                }
+            }
             item { SectionLabel(t("LEVERANDØRER", "PROVIDERS")) }
             if (vm.providerCatalog.isEmpty()) {
                 item { Muted(t("Henter leverandører …", "Loading providers …")) }

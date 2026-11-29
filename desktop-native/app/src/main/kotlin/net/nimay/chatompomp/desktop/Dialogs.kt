@@ -397,6 +397,16 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenModels() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Modellassistent (DeepSeek-agent)", "Model assistant (DeepSeek agent)"), modifier = Modifier.weight(1f))
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable { onOpenQr() }
                         .padding(vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
