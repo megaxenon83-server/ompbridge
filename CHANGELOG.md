@@ -1,3 +1,23 @@
+## Bridge 2.16.0 / Desktop 0.10.0 / Android 1.1.0 — ekte temaer og roligere chat
+
+- **Temaer er samplet fra de ekte produktene**, ikke gjettet: ChatGPT (chatgpt.com),
+  Claude (Claude Desktop-appen), Claude Code (code.claude.com sine CSS-variabler),
+  DeepSeek (chat.deepseek.com), Qwen (qwen.ai sine design-tokens). Kilder og verdier
+  staar i `docs/THEMES.md`; tabellen genereres til begge apper fra `design/themes.json`.
+- Nye paletter: ChatGPT, Claude, Claude Code, DeepSeek, Qwen og Nimay OMP - hver i lys og
+  moerk variant - pluss Grafitt, Dyp skog, Ametyst, Blaatime, Papir og Frost.
+- Nimay OMP er husets palett: blaa aksent `#4D8DFF` paa nesten-sort blagraa, laget for
+  aa vaere behagelig for oeynene.
+- **Kopier** er naa et lite ikon under assistentmeldingen (hake + kvittering), ikke en
+  tekstknapp.
+- **Chat / Plan / Bygg** er tilbake som segmentert kontroll i skrivefeltet; modellmerket
+  har faatt sin egen rad.
+- **Statuslinjen spinner ikke lenger i det uendelige**: spinner kun mens noe jobber,
+  «Modell klar» vises kort og forsvinner av seg selv.
+- **Endringskortet** (diff) ryddes naar en ny melding sendes, og auto-scroll gaar til siste
+  melding - det ligger ikke lenger fast nederst.
+- Tekst i skjermer uten Surface bruker naa temaets blekkfarge (LocalContentColor), saa
+  innstillinger og lister er lesbare i alle temaer.
 ## Bridge 2.15.4 / Desktop 0.9.35 / Android 1.0.49 — krasjet ved sending er funnet og fikset
 
 - **Rotårsak til CTD:** `send()` la den optimistiske brukermeldingen inn **to ganger**, så
