@@ -408,6 +408,54 @@ async function assistantFetch(pathname, options = {}, retry = true) {
   return res;
 }
 
+/** Hvor mye VRAM som er i bruk akkurat na, i MiB. */
+async function gpuUsedMb() {
+  try {
+    const snap = await getResources();
+    const bytes = snap && snap.gpu ? snap.gpu.memoryUsedBytes : null;
+    return bytes ? Math.round(bytes / 1048576) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Frigjoer GPU-en foer assistenten tar over: avbryter og laster ut
+ * llama.cpp-serverne broen har startet, og ber Ollama slippe modellene sine.
+ * Uten detta ligger OMP-modellen og talemotoren om hverandre paa samme kort.
+ */
+async function releaseOmpModels() {
+  const released = [];
+  try {
+    const result = await localModels.forceReleaseGpu();
+    const lease = result && result.lease;
+    if (lease && (lease.model || lease.id)) released.push({ engine: "llama.cpp", model: lease.model || lease.id });
+  } catch (error) {
+    log("warn", `Kunne ikke frigjoere llama.cpp: ${error.message}`);
+  }
+  try {
+    const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(1500) })).json();
+    for (const item of ps.models || []) {
+      const name = item.name || item.model;
+      if (!name) continue;
+      try {
+        await fetch("http://127.0.0.1:11434/api/generate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: name, keep_alive: 0 }),
+          signal: AbortSignal.timeout(8000),
+        });
+        released.push({ engine: "ollama", model: name });
+      } catch {
+        // modellen ble kanskje allerede sluppet
+      }
+    }
+  } catch {
+    // Ollama kjoerer ikke - da er det ingenting aa frigjoere der
+  }
+  return released;
+}
+
 async function assistantStatus() {
   const health = await assistantHealth();
   const warm = assistantWarm();
@@ -3235,18 +3283,27 @@ async function handle(req, res) {
       }
 
       case "POST /assistant/start": {
+        // Rekkefoelgen er viktig: foerst frigjoer vi kortet, saa sjekker vi at
+        // stemmemotoren svarer. Da deler OMP-modellen og talen plassen uten at
+        // brukeren maa gjore noe.
+        const beforeMb = await gpuUsedMb();
+        const released = await releaseOmpModels();
+        if (released.length) await new Promise((done) => setTimeout(done, 500));
+        const afterMb = await gpuUsedMb();
         const health = await assistantHealth();
         if (!health.reachable) {
           assistantState.lastError = health.error || "utilgjengelig";
           return json(res, 503, {
             ...(await assistantStatus()),
             ok: false,
+            released,
+            vram: { beforeMb, afterMb },
             error: `Assistenten svarer ikke på ${ASSISTANT.url}`,
           });
         }
         assistantTouch();
-        log("info", `Assistenten er klar (${assistantHost()})`);
-        return json(res, 200, await assistantStatus());
+        log("info", `Assistenten er klar (${assistantHost()}); lastet ut ${released.length} modell(er), VRAM ${beforeMb ?? "?"} -> ${afterMb ?? "?"} MiB`);
+        return json(res, 200, { ...(await assistantStatus()), released, vram: { beforeMb, afterMb } });
       }
 
       case "POST /assistant/stop": {
