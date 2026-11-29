@@ -301,87 +301,6 @@ function readConfig() {
     projectsFile: cfg.projectsFile || "",
     sessionDir: cfg.sessionDir || "",
     wol: cfg.wol || {},
-    voice: {
-      enabled: cfg.voice?.enabled !== false,
-      profile: cfg.voice?.profile || "raske",
-      engine: cfg.voice?.engine || "norsk-piper",
-      voices: cfg.voice?.voices || {
-        "norsk-piper": {
-          name: "Norsk Piper",
-          type: "piper",
-          lang: "nb",
-          installed: false,
-          size: "64 MB",
-          cpu: "lav",
-          ram: "512 MB",
-          vram: "0 MB",
-          description: "Rask norsk tale pÃ¥ CPU",
-        },
-        "chatterbox-v3": {
-          name: "Chatterbox Multilingual V3",
-          type: "chatterbox",
-          lang: "nb",
-          installed: false,
-          size: "1.5 GB",
-          cpu: "hÃ¸y",
-          ram: "4 GB",
-          vram: "2 GB",
-          description: "Naturlig norsk tale",
-        },
-        "prat-9b-nf4": {
-          name: "Prat-9B-NF4 (VibeVoice)",
-          type: "vibevoice",
-          lang: "nb",
-          installed: false,
-          size: "6.2 GB",
-          cpu: "svÃ¦rt hÃ¸y",
-          ram: "8 GB",
-          vram: "7 GB",
-          description: "Norsk bokmÃ¥l, krever sterkt GPU",
-        },
-        "original-vibevoice": {
-          name: "Original Microsoft VibeVoice",
-          type: "vibevoice",
-          lang: "en",
-          installed: false,
-          size: "2.5 GB",
-          cpu: "hÃ¸y",
-          ram: "6 GB",
-          vram: "4 GB",
-          description: "PrimÃ¦rt engelsk/kinesisk",
-        },
-      },
-      stt: {
-        engine: cfg.voice?.stt?.engine || "nb-whisper-base",
-        engines: {
-          "nb-whisper-tiny": {
-            name: "NB-Whisper Tiny",
-            lang: "nb",
-            installed: false,
-            size: "39 MB",
-          },
-          "nb-whisper-base": {
-            name: "NB-Whisper Base",
-            lang: "nb",
-            installed: false,
-            size: "142 MB",
-          },
-          "nb-whisper-small": {
-            name: "NB-Whisper Small",
-            lang: "nb",
-            installed: false,
-            size: "466 MB",
-          },
-        },
-      },
-      settings: {
-        autoplay: cfg.voice?.settings?.autoplay !== false,
-        bargeIn: cfg.voice?.settings?.bargeIn !== false,
-        micMute: cfg.voice?.settings?.micMute !== false,
-        speaker: cfg.voice?.settings?.speaker || "hÃ¸yttaler",
-        speed: cfg.voice?.settings?.speed || 1.0,
-      },
-    },
   };
   if (!merged.token) {
     merged.token = crypto.randomBytes(24).toString("hex");
@@ -1277,7 +1196,6 @@ class OmpRuntime {
       case "session_info_update": {
         if (frame.sessionId) this.sessionId = frame.sessionId;
         if (typeof frame.title === "string") this.sessionTitle = frame.title;
-        // OMP announces the title it holds in memory, which is stale when the
         // user renamed the stored session while the runtime was idle. The
         // bridge owns user-set names, so keep them and push them back into the
         // runtime instead of letting the default title win.
@@ -2761,100 +2679,10 @@ function serveEvents(req, res) {
 }
 
 // ---------------------------------------------------------------------------
-// Local voice engines (installed by the Nimay OMP Windows installer)
 // ---------------------------------------------------------------------------
 
-const VOICE_DIR = path.join(HERE, "..", "voice");
-const VOICE_STATUS_FILE = path.join(VOICE_DIR, "voice-status.json");
-const VOICE_CONFIG_FILE = path.join(VOICE_DIR, "voice-config.json");
-const VOICE_RUNTIME = path.join(VOICE_DIR, "voice_runtime.py");
-const VOICE_SETUP = path.join(VOICE_DIR, "setup-voice.ps1");
-const VOICE_OUT = path.join(VOICE_DIR, "out");
 
 /** Catalogue of engines the installer can provide. Sizes are downloads. */
-const VOICE_CATALOG = {
-  tts: {
-    "piper-talesyntese": {
-      name: "Norsk talesyntese (Piper medium)",
-      type: "piper",
-      lang: "nb",
-      downloadMB: 63,
-      hardware: "CPU",
-      description: "Rask, lokal norsk stemme. Fungerer uten GPU.",
-    },
-    "piper-nvcc": {
-      name: "Norsk NVCC (Piper medium)",
-      type: "piper",
-      lang: "nb",
-      downloadMB: 77,
-      hardware: "CPU",
-      description: "Alternativ norsk stemme, lett aa kjore.",
-    },
-    chatterbox: {
-      name: "Chatterbox Multilingual",
-      type: "chatterbox",
-      lang: "nb",
-      downloadMB: 1500,
-      hardware: "GPU anbefalt (2 GB VRAM)",
-      description: "Mer naturlig tale, tyngre aa kjore.",
-    },
-    "vibevoice-0.5b": {
-      name: "VibeVoice 0.5B Streaming (rask, loepende tale)",
-      type: "vibevoice",
-      lang: "nb",
-      downloadMB: 1100,
-      hardware: "NVIDIA GPU 6 GB VRAM",
-      description: "Lav latens tale i sanntid, Ã©n fast stemme.",
-    },
-    "vibevoice-1.5b": {
-      name: "VibeVoice 1.5B (naturlig tale, lange svar)",
-      type: "vibevoice",
-      lang: "nb",
-      downloadMB: 4200,
-      hardware: "NVIDIA GPU 8 GB VRAM",
-      description: "Naturlig langformssamtaler, flerstemmer (kvinnepreset inkludert).",
-    },
-    "vibevoice-7b": {
-      name: "VibeVoice 7B (avansert tale)",
-      type: "vibevoice",
-      lang: "nb",
-      downloadMB: 16500,
-      hardware: "NVIDIA GPU 20+ GB VRAM",
-      description: "StÃ¸rst og mest stabil langformssamtale.",
-    },
-    vibevoice: {
-      name: "VibeVoice (eksperimentell, gammel)",
-      type: "vibevoice",
-      lang: "nb",
-      downloadMB: 3500,
-      hardware: "NVIDIA GPU 8 GB+",
-      description: "Krever sterk GPU. Installeres bare der maskinvaren stotter det.",
-    },
-  },
-  stt: {
-    "whisper-tiny": {
-      name: "Whisper Tiny",
-      lang: "no",
-      downloadMB: 75,
-      hardware: "CPU",
-      description: "Rask talegjenkjenning, lavere presisjon.",
-    },
-    "nb-whisper-small": {
-      name: "NB-Whisper Small (norsk)",
-      lang: "no",
-      downloadMB: 480,
-      hardware: "CPU",
-      description: "Norsk-trent modell, god balanse.",
-    },
-    "nb-whisper-medium": {
-      name: "NB-Whisper Medium (norsk)",
-      lang: "no",
-      downloadMB: 1600,
-      hardware: "GPU anbefalt",
-      description: "Hoyest presisjon, tyngre.",
-    },
-  },
-};
 
 function readJsonFile(file) {
   try {
@@ -2864,292 +2692,18 @@ function readJsonFile(file) {
   }
 }
 
-function voicePython() {
-  const candidate = path.join(VOICE_DIR, "venv", "Scripts", "python.exe");
-  return fs.existsSync(candidate) ? candidate : null;
-}
 
-function voiceStatus() {
-  return readJsonFile(VOICE_STATUS_FILE);
-}
 
-function voiceConfig() {
-  return readJsonFile(VOICE_CONFIG_FILE);
-}
 
-function localVoiceReady() {
-  const config = voiceConfig();
-  return config?.stt?.id === "whisper-small" && config?.tts?.id === "piper-bilingual" && !!voicePython();
-}
 
-function voiceJob() {
-  return readJsonFile(path.join(VOICE_DIR, "install-job.json"));
-}
 
-function writeVoiceJob(job) {
-  try {
-    fs.mkdirSync(VOICE_DIR, { recursive: true });
-    fs.writeFileSync(path.join(VOICE_DIR, "install-job.json"), JSON.stringify(job));
-  } catch {}
-}
 
-/** Opens voice/install.log so a background install keeps its output. */
-function openVoiceLog() {
-  try {
-    fs.mkdirSync(VOICE_DIR, { recursive: true });
-    const logPath = path.join(VOICE_DIR, "install.log");
-    const fd = fs.openSync(logPath, "a");
-    fs.writeSync(fd, `\n===== ${new Date().toISOString()} ny installasjon =====\n`);
-    return fd;
-  } catch {
-    return "ignore";
-  }
-}
 
-/** Set while a voice engine install runs in this bridge process. */
-let voiceInstall = null;
 
-/** Resident voice-workerklient: holder voice_runtime.py alive mellom kall saa
- *  modeller (VibeVoice/Whisper) ikke lastes paa nytt per forespoersel. */
-let voiceWorker = null;
-let voiceWorkerQueue = Promise.resolve();
-let voiceIdleTimer;
 
-function spawnVoiceWorker() {
-  const python = voicePython();
-  if (!python || !fs.existsSync(VOICE_RUNTIME)) return null;
-  log("debug", `voice-worker: starter (${python})`);
-  const child = spawn(python, [VOICE_RUNTIME, "serve"], {
-    cwd: VOICE_DIR,
-    windowsHide: true,
-    stdio: ["pipe", "pipe", "pipe"],
-    // Windows-python default cp1252 Ã¸delega ae/oe/aa i svarene; tving utf-8.
-    env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" },
-  });
-  child.reply = null;
-  child.buf = "";
-  child.stdout.setEncoding("utf8");
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk) => {
-    // tqdm/modellogg: hold bare de siste linjene for feilsÃ¸king
-    child.lastErr = (child.lastErr || "").split("\n").concat(chunk).slice(-15).join("\n");
-  });
-  child.on("error", (error) => log("error", `voice-worker spawn-feil: ${error.message}`));
-  child.on("close", (code) => {
-    log("debug", `voice-worker avsluttet (kode ${code})`);
-    const reply = child.reply;
-    child.reply = null;
-    if (voiceWorker === child) voiceWorker = null;
-    clearTimeout(reply?.timer);
-    reply?.resolve({ ok: false, error: "Tale-motoren avsluttet uventet." });
-  });
-  child.stdout.on("data", (chunk) => {
-    child.buf += chunk;
-    let idx;
-    while ((idx = child.buf.indexOf("\n")) >= 0) {
-      const line = child.buf.slice(0, idx).trim();
-      child.buf = child.buf.slice(idx + 1);
-      if (!line) continue;
-      let parsed = null;
-      try { parsed = JSON.parse(line); } catch { continue; }
-      if (parsed.engine === "worker" || parsed.bye) continue;
-      const reply = child.reply;
-      if (reply) {
-        child.reply = null;
-        clearTimeout(reply.timer);
-        if (parsed.ok) reply.resolve({ ok: true, data: parsed });
-        else reply.resolve({ ok: false, error: parsed.error || "Tale-motoren feilet." });
-      }
-    }
-  });
-  return child;
-}
 
-function runVoiceWorker(request, timeoutMs = 480000) {
-  // Ett kall om gangen. Svar comes EITHER via stdout JSON or .resp-fil
-  // (noen python-launchere relayer pipen forst naaar prosessen avslutter,
-  // slik at filen er den troverdige kanalen).
-  const run = voiceWorkerQueue.catch(() => {}).then(() => new Promise((resolve) => {
-    clearTimeout(voiceIdleTimer);
-    if (!voicePython()) return resolve({ ok: false, error: "Python-miljoet for tale er ikke installert." });
-    if (!fs.existsSync(VOICE_RUNTIME)) return resolve({ ok: false, error: "voice_runtime.py mangler." });
-    const respFile = (((request.out || request.wav) || "") + ".resp") || "";
-    if (respFile && fs.existsSync(respFile)) { try { fs.rmSync(respFile, { force: true }); } catch {} }
-    if (!voiceWorker) {
-      voiceWorker = spawnVoiceWorker();
-      if (!voiceWorker) return resolve({ ok: false, error: "Klarte ikke starte tale-motoren." });
-    }
-    const worker = voiceWorker;
-    const reply = { };
-    reply.promise = new Promise((r) => {
-      reply.resolve = r;
-    });
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      clearInterval(pollTimer);
-      clearTimeout(reply.timer);
-      worker.reply = null;
-      voiceIdleTimer = setTimeout(() => {
-        if (voiceWorker === worker && !worker.reply) worker.kill();
-      }, 120000);
-      voiceIdleTimer.unref();
-      if (respFile) { try { fs.rmSync(respFile, { force: true }); } catch {} }
-      resolve(result);
-    };
-    reply.timer = setTimeout(() => {
-      log("debug", `voice-worker timeout; lastErr=${(worker.lastErr || "").slice(-400).replace(/\n/g, " | ")}`);
-      finish({ ok: false, error: "Tale-motoren svarte ikke innen tidsfristen." });
-      try { worker.kill(); } catch {}
-      if (voiceWorker === worker) voiceWorker = null;
-    }, timeoutMs);
-    worker.reply = { resolve: (result) => finish(result), timer: reply.timer };
-    // Fil-poller som backup naar python-pipen ikke leverer.
-    const pollTimer = setInterval(() => {
-      try {
-        if (!respFile || !fs.existsSync(respFile)) return;
-        const text = fs.readFileSync(respFile, "utf8");
-        let parsed = null;
-        try { parsed = JSON.parse(text); } catch { return; }
-        if (parsed?.ok) finish({ ok: true, data: parsed });
-        else finish({ ok: false, error: parsed?.error || "Tale-motoren feilet." });
-      } catch {}
-    }, 300);
-    log("debug", `voice-worker <- ${JSON.stringify(request).slice(0, 140)}`);
-    worker.stdin.write(`${JSON.stringify({ ...request, resp: respFile || undefined })}\n`);
-  }));
-  voiceWorkerQueue = run.then(() => {}, () => {});
-  return run;
-}
 
-/** Runs voice_runtime.py and returns { ok, data|error }. */
-function runVoiceRuntime(args, timeoutMs = 180000) {
-  return new Promise((resolve) => {
-    const python = voicePython();
-    if (!python) return resolve({ ok: false, error: "Python-miljoet for tale er ikke installert." });
-    if (!fs.existsSync(VOICE_RUNTIME)) return resolve({ ok: false, error: "voice_runtime.py mangler." });
-    const child = spawn(python, [VOICE_RUNTIME, ...args], { cwd: VOICE_DIR, windowsHide: true, env: { ...process.env, PYTHONIOENCODING: "utf-8", PYTHONUTF8: "1" } });
-    let stdout = "";
-    let stderr = "";
-    const timer = setTimeout(() => {
-      try { child.kill(); } catch {}
-      resolve({ ok: false, error: "Tale-motoren svarte ikke innen tidsfristen." });
-    }, timeoutMs);
-    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
-    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      resolve({ ok: false, error: error.message });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop() || "";
-      let parsed = null;
-      try { parsed = JSON.parse(line); } catch {}
-      if (code === 0 && parsed?.ok) return resolve({ ok: true, data: parsed });
-      resolve({ ok: false, error: parsed?.error || stderr.trim().split(/\r?\n/).slice(-3).join(" ") || `Tale-motoren feilet (kode ${code}).` });
-    });
-  });
-}
 
-function voiceEngineList() {
-  const status = voiceStatus() || { tts: {}, stt: {} };
-  const installedTts = status.tts || {};
-  const installedStt = status.stt || {};
-  const config = voiceConfig() || {};
-
-  // Ekte stemmeliste per motor:
-  // - piper-nvcc er en 10-stemmers norsk motor (5 kvinner K*, 5 menn M*).
-  // - vibevoice-1.5b/7b preset-wav ligger i models/vibevoice/<id>/voices.
-  const nvccSpeakerMap = {
-    KNN: "Kvinne NN", KSV: "Kvinne SV", MMN: "Mann MN", KON: "Kvinne ON",
-    MNN: "Mann MN2", MSV: "Mann SV", MON: "Mann ON", MNV: "Mann NV",
-    KMN: "Kvinne MN", KNV: "Kvinne NV",
-  };
-  const vibeVoices = {
-    "vibevoice-1.5b": [
-      { id: "en-Alice_woman", name: "Alice (kvinnelig)" },
-      { id: "en-Maya_woman", name: "Maya (kvinnelig)" },
-      { id: "zh-Xinran_woman", name: "Xinran (kvinnelig)" },
-      { id: "en-Frank_man", name: "Frank (mann)" },
-      { id: "en-Carter_man", name: "Carter (mann)" },
-    ],
-    "vibevoice-7b": [
-      { id: "en-Alice_woman", name: "Alice (kvinnelig)" },
-      { id: "en-Maya_woman", name: "Maya (kvinnelige)" },
-      { id: "zh-Xinran_woman", name: "Xinran (kvinnelige)" },
-      { id: "en-Frank_man", name: "Frank (mann)" },
-      { id: "en-Carter_man", name: "Carter (mann)" },
-    ],
-    "vibevoice-0.5b": [
-      { id: "en-Emma_woman", name: "Emma (kvinnelig, realtime)" },
-      { id: "en-Grace_woman", name: "Grace (kvinnelig, realtime)" },
-      { id: "en-Carter_man", name: "Carter (mann, realtime)" },
-      { id: "en-Davis_man", name: "Davis (mann, realtime)" },
-      { id: "en-Frank_man", name: "Frank (mann, realtime)" },
-      { id: "en-Mike_man", name: "Mike (mann, realtime)" },
-      { id: "in-Samuel_man", name: "Samuel (mann, realtime)" },
-    ],
-  };
-  const voicesFor = (id) => {
-    if (id === "piper-nvcc") {
-      return Object.entries(nvccSpeakerMap).map(([k, v]) => ({ id: k, name: v }));
-    }
-    if (vibeVoices[id]) {
-      // Kun stemmer med fil pÃ¥ disk kan brukes akkurat nÃ¥.
-      // 0.5B realtime bruker .pt-embeddings i voices/streaming_model/,
-      // lavformmodellene bruker .wav i voices/.
-      const isStreaming = id === "vibevoice-0.5b";
-      const target = installedTts[id]?.dir
-        ? path.join(installedTts[id].dir, "voices",
-            isStreaming ? "streaming_model" : "")
-        : null;
-      const ext = isStreaming ? ".pt" : ".wav";
-      return (vibeVoices[id] || []).filter((v) => {
-        if (!target) return true;
-        try { return fs.existsSync(path.join(target, v.id + ext)); } catch { return true; }
-      });
-    }
-    return null;
-  };
-
-  const tts = {};
-  for (const [id, info] of Object.entries(VOICE_CATALOG.tts)) {
-    const installed = Boolean(installedTts[id]?.installed);
-    tts[id] = {
-      ...info,
-      id,
-      installed,
-      verified: Boolean(installedTts[id]?.verified),
-      bytes: installedTts[id]?.bytes,
-      dir: installedTts[id]?.dir || null,
-      voice: installedTts[id]?.voice || null,
-      voices: voicesFor(id),
-    };
-  }
-  const stt = {};
-  for (const [id, info] of Object.entries(VOICE_CATALOG.stt)) {
-    const installed = Boolean(installedStt[id]?.installed);
-    stt[id] = { ...info, id, installed, verified: Boolean(installedStt[id]?.verified), bytes: installedStt[id]?.bytes };
-  }
-  return {
-    engines: tts,
-    stt: { engine: config.stt?.id || null, engines: stt },
-    active: {
-      engine: config.tts?.id || null,
-      stt: config.stt?.id || null,
-      voice: config.tts?.voice || null,
-      profile: CONFIG.voice.profile,
-      settings: CONFIG.voice.settings,
-    },
-    installed: Boolean(config.tts) || Boolean(config.stt),
-    python: Boolean(voicePython()),
-    job: voiceJob(),
-    test: status.test || null,
-    updated: status.updated || null,
-  };
-}
 
 function apkFile() {
   const candidates = [
@@ -3523,20 +3077,6 @@ async function handle(req, res) {
   }
 
   try {
-    const audioMatch = /^\/api\/voice\/audio\/([A-Za-z0-9._-]+)\.wav$/.exec(url.pathname);
-    if (req.method === "GET" && audioMatch) {
-      const file = path.join(VOICE_OUT, `${audioMatch[1]}.wav`);
-      if (!file.startsWith(VOICE_OUT) || !fs.existsSync(file)) {
-        return json(res, 404, { error: "Lydfilen finnes ikke" });
-      }
-      const stat = fs.statSync(file);
-      res.writeHead(200, {
-        "content-type": "audio/wav",
-        "content-length": stat.size,
-        "cache-control": "no-store",
-      });
-      return fs.createReadStream(file).pipe(res);
-    }
 
     switch (route) {
       case "GET /api/health": {
@@ -5441,246 +4981,22 @@ async function handle(req, res) {
       }
 
       // ---------------------------------------------------------------------------
-      // Velg aktiv tale-motor (STT/TTS)
       // ---------------------------------------------------------------------------
 
-      case "POST /api/voice/select": {
-        const body = await readBody(req);
-        const kind = String(body.kind || "").trim(); // "stt" | "tts"
-        const engineId = String(body.engineId || "").trim();
-        const voice = typeof body.voice === "string" ? body.voice.trim() : "";
-        if (!kind || !engineId) return json(res, 400, { error: "Mangler kind/engineId" });
-        if (kind !== "stt" && kind !== "tts") return json(res, 400, { error: "kind mÃ¥ vÃ¦re 'stt' eller 'tts'" });
-        const status = voiceStatus() || { tts: {}, stt: {} };
-        const installed = kind === "tts" ? (status.tts || {}) : (status.stt || {});
-        if (!installed[engineId] || !installed[engineId].installed) {
-          return json(res, 404, { error: `Motor ${engineId} er ikke installert for ${kind}` });
-        }
-        // Bygg enginobjektet fra status-oppfÃ¸ringen slik at id + model/dir
-        // alltid passer sammen (tidligere bug: del-felt ble blandet fra
-        // forrige motor nÃ¥r man byttet frem og tilbake mellom motorer).
-        const entry = installed[engineId];
-        // 0.5B realtime bruker .pt-embeddings -> default Emma (Alice mangler der).
-        const voiceFallback = engineId === "vibevoice-0.5b" ? "en-Emma_woman" : "en-Alice_woman";
-        const merged = {
-          ...entry,
-          id: engineId,
-          // Piper: 10-stemmers NVCC (5 kvinner K*, 5 menn M*). voice-can videre
-          // ("KSV" osv.) eller standard stemme hvis ikke satt.
-          speakerId: entry.type === "piper" && /^[KM][A-Z]{2}$/.test(voice) ? voice : undefined,
-          // VibeVoice: preset navn ("en-Alice_woman"/"en-Emma_woman" osv.)
-          voice: entry.type === "vibevoice" ? (voice || entry.voice || voiceFallback) : undefined,
-        };
-        if (merged.speakerId === undefined) delete merged.speakerId;
-        if (merged.voice === undefined) delete merged.voice;
-        const config = voiceConfig() || {};
-        if (kind === "tts") config.tts = merged;
-        else config.stt = merged;
-        fs.mkdirSync(VOICE_DIR, { recursive: true });
-        fs.writeFileSync(VOICE_CONFIG_FILE, JSON.stringify(config, null, 2));
-        log("info", `Aktive ${kind}-motor: ${engineId}${voice ? `, stemme: ${voice}` : ""}`);
-        return json(res, 200, { ok: true, kind, engineId, voice: voice || null, active: config });
-      }
 
       // ---------------------------------------------------------------------------
-      // Voice Manager (real local STT/TTS installed by the Windows installer)
       // ---------------------------------------------------------------------------
 
-      case "GET /api/voice/engines": {
-        return json(res, 200, voiceEngineList());
-      }
 
-      case "GET /api/voice/local": {
-        return json(res, 200, { ready: localVoiceReady(),
-          installing: !!voiceInstall, error: voiceJob()?.stage === "failed" ? voiceJob()?.error : undefined });
-      }
 
-      case "POST /api/voice/local": {
-        if (voiceInstall) return json(res, 202, { installing: true });
-        if (localVoiceReady()) return json(res, 200, { ready: true });
-        const setup = path.join(VOICE_DIR, "setup-local-voice.ps1");
-        if (!fs.existsSync(setup)) return json(res, 503, { error: "Den lokale talepakken mangler i Bridge." });
-        const logFd = openVoiceLog();
-        writeVoiceJob({ stage: "starting" });
-        const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", setup, "-VoiceDir", VOICE_DIR],
-          { cwd: VOICE_DIR, windowsHide: true, stdio: ["ignore", logFd, logFd] });
-        if (typeof logFd === "number") fs.closeSync(logFd);
-        voiceInstall = { child };
-        child.once("error", error => writeVoiceJob({ stage: "failed", error: error.message }));
-        child.once("close", code => {
-          voiceInstall = null;
-          writeVoiceJob(code === 0 ? { stage: "done" } : { stage: "failed", error: "Talepakken kunne ikke installeres. Se voice/install.log på PC-en." });
-        });
-        return json(res, 202, { installing: true });
-      }
 
-      case "POST /api/voice/install": {
-        const body = await readBody(req);
-        const engineId = String(body.engine || "").trim();
-        if (!engineId) return json(res, 400, { error: "Mangler engine" });
-        const group = body.kind === "stt" || VOICE_CATALOG.stt[engineId] ? "stt" : "tts";
-        if (!VOICE_CATALOG[group][engineId]) return json(res, 404, { error: "Ukjent motor" });
-        if (!fs.existsSync(VOICE_SETUP)) {
-          return json(res, 501, { error: "Installasjonsskriptet mangler. KjÃ¸r Nimay OMP-installasjonen pÃ¥ nytt." });
-        }
-        const job = voiceJob();
-        if (job && job.stage && job.stage !== "done" && job.stage !== "failed") {
-          return json(res, 409, { error: "En installasjon pÃ¥gÃ¥r allerede", job });
-        }
-        if (voiceInstall) {
-          return json(res, 409, { error: "En installasjon pÃ¥gÃ¥r allerede", job: voiceJob() });
-        }
-        const python = voicePython() ? path.join(VOICE_DIR, "venv", "Scripts", "python.exe") : "";
-        // A detached child dies silently on Windows here, so the setup script runs
-        // as a normal child of the bridge (which stays alive) and its progress is
-        // tracked through install-job.json.
-        voiceInstall = { engine: engineId, started: Date.now(), child: null };
-        writeVoiceJob({ stage: "starter", engine: engineId, updated: new Date().toISOString() });
-        const logFd = openVoiceLog();
-        const child = spawn("powershell.exe", [
-          "-NoProfile", "-ExecutionPolicy", "Bypass",
-          "-File", VOICE_SETUP,
-          "-InstallDir", path.join(HERE, ".."),
-          "-PythonExe", python,
-          "-Engine", `${group}:${engineId}`,
-          "-SkipSmokeTest",
-        ], { cwd: VOICE_DIR, windowsHide: true, stdio: ["ignore", logFd, logFd] });
-        voiceInstall.child = child;
-        log("info", `Startet installasjon av tale-motor: ${engineId} (pid ${child.pid})`);
-        child.on("error", (error) => {
-          voiceInstall = null;
-          writeVoiceJob({ stage: "failed", error: `Kunne ikke starte installasjonen: ${error.message}`, updated: new Date().toISOString() });
-        });
-        child.on("close", (code) => {
-          voiceInstall = null;
-          const current = voiceJob() || {};
-          if (current.stage === "failed" || code !== 0) {
-            writeVoiceJob({
-              stage: "failed",
-              error: current.error || `Installasjonen avsluttet med kode ${code}. Se voice\\install.log.`,
-              updated: new Date().toISOString(),
-            });
-            log("error", `Installasjon av ${engineId} feilet (kode ${code})`);
-          } else {
-            log("info", `Installasjon av ${engineId} fullfÃ¸rt`);
-          }
-        });
-        return json(res, 202, {
-          ok: true,
-          job: voiceJob(),
-          engine: engineId,
-          note: "Installasjonen kjÃ¸rer i bakgrunnen. FÃ¸lg med i /api/voice/engines.",
-        });
-      }
 
-      case "POST /api/voice/uninstall": {
-        const body = await readBody(req);
-        const engineId = String(body.engine || "").trim();
-        if (!engineId) return json(res, 400, { error: "Mangler engine" });
-        const status = voiceStatus();
-        if (!status) return json(res, 404, { error: "Ingen tale-motorer er installert" });
-        const inTts = status.tts && status.tts[engineId];
-        const inStt = status.stt && status.stt[engineId];
-        if (!inTts && !inStt) return json(res, 404, { error: "Ukjent eller ikke installert motor" });
-        if (inTts) {
-          delete status.tts[engineId];
-          const model = inTts.model;
-          for (const file of [model, inTts.config]) {
-            try { if (file && fs.existsSync(file)) fs.rmSync(file, { force: true }); } catch {}
-          }
-        }
-        if (inStt) {
-          delete status.stt[engineId];
-          try { if (inStt.dir && fs.existsSync(inStt.dir)) fs.rmSync(inStt.dir, { recursive: true, force: true }); } catch {}
-        }
-        fs.writeFileSync(VOICE_STATUS_FILE, JSON.stringify(status, null, 2));
-        const config = voiceConfig() || {};
-        if (config.tts?.id === engineId) {
-          config.tts = Object.values(status.tts || {})[0] || null;
-        }
-        if (config.stt?.id === engineId) {
-          config.stt = Object.values(status.stt || {})[0] || null;
-        }
-        fs.writeFileSync(VOICE_CONFIG_FILE, JSON.stringify(config, null, 2));
-        log("info", `Avinstallerte tale-motor: ${engineId}`);
-        return json(res, 200, { ok: true, engine: engineId });
-      }
 
-      case "POST /api/voice/profile": {
-        const body = await readBody(req);
-        if (!body.profile) return json(res, 400, { error: "Mangler profile" });
-        const validProfiles = ["raske", "balansert", "kvalitet", "egendefinert"];
-        if (!validProfiles.includes(body.profile)) {
-          return json(res, 400, { error: "Ugyldig profil" });
-        }
-        CONFIG.voice.profile = body.profile;
-        log("info", `Satte taleprofil: ${body.profile}`);
-        return json(res, 200, { ok: true, profile: body.profile });
-      }
 
-      case "POST /api/voice/settings": {
-        const body = await readBody(req);
-        if (!body.settings) return json(res, 400, { error: "Mangler settings" });
-        CONFIG.voice.settings = { ...CONFIG.voice.settings, ...body.settings };
-        log("info", "Oppdaterte taleinnstillinger");
-        return json(res, 200, { ok: true, settings: CONFIG.voice.settings });
-      }
 
-      case "POST /api/voice/speak": {
-        const body = await readBody(req);
-        const text = String(body.text || "").trim();
-        if (!text) return json(res, 400, { error: "Mangler text" });
-        if (text.length > 2000) return json(res, 400, { error: "Teksten er for lang (maks 2000 tegn)" });
-        fs.mkdirSync(VOICE_OUT, { recursive: true });
-        const audioId = `tts-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-        const outPath = path.join(VOICE_OUT, `${audioId}.wav`);
-        const result = await runVoiceWorker({ command: "tts", text, out: outPath, language: body.language });
-        if (!result.ok) return json(res, 503, { error: result.error, installed: Boolean(voiceConfig()?.tts) });
-        if (body.inline === true) {
-          try { return json(res, 200, { audio: fs.readFileSync(outPath).toString("base64") }); }
-          finally { fs.rmSync(outPath, { force: true }); }
-        }
-        const token = CONFIG.token;
-        log("info", `Genererte tale (${result.data.duration}s) med ${result.data.engine}`);
-        return json(res, 200, {
-          ok: true,
-          audioId,
-          duration: result.data.duration,
-          engine: result.data.engine,
-          audioUrl: `/api/voice/audio/${audioId}.wav?token=${token}`,
-        });
-      }
 
-      case "POST /api/voice/transcribe": {
-        const body = await readBody(req, 32 * 1024 * 1024);
-        const data = String(body.audio || "").replace(/^data:[^;]+;base64,/, "");
-        if (!data) return json(res, 400, { error: "Mangler audio (base64 WAV)" });
-        if (!voiceConfig()?.stt) {
-          return json(res, 503, { error: "Ingen talegjenkjenning er installert. KjÃ¸r Nimay OMP-installasjonen." });
-        }
-        fs.mkdirSync(VOICE_OUT, { recursive: true });
-        const wavPath = path.join(VOICE_OUT, `stt-${crypto.randomUUID()}.wav`);
-        fs.writeFileSync(wavPath, Buffer.from(data, "base64"));
-        const result = await runVoiceWorker({ command: "stt", wav: wavPath, language: body.language }, 240000);
-        try { fs.rmSync(wavPath, { force: true }); } catch {}
-        if (!result.ok) return json(res, 500, { error: result.error });
-        return json(res, 200, { ok: true, text: result.data.text, engine: result.data.engine, duration: result.data.duration });
-      }
 
-      case "POST /api/voice/start": {
-        const body = await readBody(req);
-        log("info", "Startet STT-strÃ¸m");
-        return json(res, 200, { ok: true, engine: voiceConfig()?.stt?.id || null });
-      }
 
-      case "POST /api/voice/stop": {
-        clearTimeout(voiceIdleTimer);
-        const child = voiceWorker;
-        await voiceWorkerQueue;
-        if (child && child === voiceWorker) child.kill();
-        log("info", "Stoppet tale-strÃ¸m");
-        return json(res, 200, { ok: true });
-      }
       case "POST /api/terminal/create": {
         const body = await readBody(req);
         const cwd = body.cwd ? path.resolve(String(body.cwd)) : os.homedir();
@@ -6594,10 +5910,8 @@ server.listen(CONFIG.port, CONFIG.host, () => {
       updatedAt: Date.now(),
     }));
   } catch {}
-  // Kill the resident voice worker when the bridge is shut down.
   for (const signal of ["SIGINT", "SIGTERM", "exit"]) {
     process.on(signal, () => {
-      try { voiceWorker?.kill(); } catch {}
     });
   }
   log("info", `Nimay OMP Chat Bridge ${VERSION} listening on ${CONFIG.host}:${CONFIG.port}`);
