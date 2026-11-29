@@ -186,7 +186,6 @@ fun CodexShell(
                             "git" -> GitScreen(vm, onBack = { state.go("chat") })
                             "terminal" -> TerminalScreen(vm, onBack = { state.go("chat") })
                             "devices" -> DevicesScreen(vm, onBack = { state.go("chat") })
-                            "voice" -> VoiceScreen(vm, onBack = { state.go("chat") })
                             else -> CodexThread(vm)
                         }
                     }

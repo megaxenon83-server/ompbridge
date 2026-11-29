@@ -297,7 +297,6 @@ private fun ChatScreen(vm: ChatViewModel) {
                 "git" -> GitScreen(vm, onBack = { screen = "chat" })
                 "terminal" -> TerminalScreen(vm, onBack = { screen = "chat" })
                 "devices" -> DevicesScreen(vm, onBack = { screen = "chat" })
-                "voice" -> VoiceScreen(vm, onBack = { screen = "chat" })
                 else -> ChatPane(
                     vm = vm,
                     onNewChat = { vm.loadProjects(); dialog = "new" },
