@@ -62,9 +62,8 @@ drawer (Filer, Git, Terminal, Enheter, Tale):
       Kommer tilbake som Nimay-assistenten (`/assistant/*` i bridgen, F1–F3).
 
 Still missing before `clients/` can retire: plugins/skills screen, turn-change
-cards, project checks, regenerate, Wake-on-LAN, QR pairing, voice capture
-(transcribe), update check, tray/menu integration, and release packaging
-signing.
+cards, project checks, regenerate, Wake-on-LAN, QR pairing, update check,
+tray/menu integration, and release packaging signing.
 
 ## Verified (2026-11-27/28, bridge v2.9.87)
 
@@ -83,7 +82,6 @@ Run against the live bridge on 127.0.0.1:27778:
 | Git | `ompbridge-git` repo: `main ↑43`, 7 changed files, diff view, log |
 | Terminal | PTY in `C:\Prosjekter\Inkling`, `echo hei fra terminal` round-trip |
 | Devices | ADB 1.0.41 running, emulator-5554 · Android 15 listed |
-| Voice | local voice not installed, 7 engines listed with hardware notes |
 
 ![Files — this PC](docs/fase14b-files.png)
 ![Files — editing a file](docs/fase14b-files-edit.png)
@@ -91,7 +89,6 @@ Run against the live bridge on 127.0.0.1:27778:
 ![Git — diff view](docs/fase14b-git-diff.png)
 ![Terminal — real PowerShell PTY](docs/fase14b-terminal.png)
 ![Devices — ADB and connected devices](docs/fase14b-devices.png)
-![Voice — engine list](docs/fase14b-voice.png)
 
 ![Chat with a streamed answer](docs/fase14a-chat.png)
 ![Live turn with tool rows and the context meter](docs/fase14a-streaming.png)
@@ -153,7 +150,7 @@ The app looks for a bridge token in this order:
 | `ChatViewModel.kt` | `AppViewModel.kt` | State holder: sessions, streaming, context, approvals |
 | `Markdown.kt` | `Markdown.kt` | Markdown → AnnotatedString, unchanged |
 | `Screens.kt` | `Screens.kt` | Connect, sidebar, chat, composer |
-| `Tools.kt` | `Screens2.kt` | Files, Git, Terminal, Devices, Voice screens |
+| `Tools.kt` | `Screens2.kt` | Files, Git, Terminal, Devices screens |
 | `Dialogs.kt` | `Screens.kt` sheets | Approval, theme, model, new chat, settings |
 | `Prefs.kt` | `BridgeClient` prefs | Desktop settings as one JSON file |
 | `BridgeConfig.kt` | `pair()` | config.json discovery + pairing links |

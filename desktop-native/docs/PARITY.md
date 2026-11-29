@@ -112,8 +112,8 @@ modell og «Koble fra».
 - [ ] Prosjektregister: `GET /api/projects/registry`, `POST /api/projects/
       create|rename|hide|unhide|register` (native viser bare listen).
 - [ ] Del tråd / trådvalg (eksport, arkiv, slett, «merk alle som lest» finnes).
-- [ ] Taleopptak: `POST /api/voice/start|stop|transcribe` + avspilling av
-      `audioUrl` (native har bare status og opplesing).
+- [ ] Tale: den gamle motoren er fjernet i F0. Mikrofon og opplesing kommer
+      fra Nimay-assistenten (`/assistant/transcribe|say`, F1), ikke fra `/api/voice`.
 - [ ] Filjobber: `fs_job`-fremdrift ved kopiering/flytting + avbryt.
 - [ ] Terminal: flere sesjoner (`GET /api/terminal/list`, `POST /api/terminal/
       kill`) og resize ved vindusendring.
