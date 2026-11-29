@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.14.1";
+const VERSION = "2.14.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4786,11 +4786,17 @@ async function handle(req, res) {
         modelJobs.set(id, job);
         (async () => {
           try {
-            const release = await (await fetch("https://api.github.com/repos/ggml-org/llama.cpp/releases/latest", {
+            const listResp = await fetch("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10", {
               headers: { "User-Agent": "omp-bridge" }, signal: AbortSignal.timeout(20000)
-            })).json();
-            const asset = (release.assets || []).find(a => /bin-win.*x64\.zip$/i.test(a.name || ""))
-              || (release.assets || []).find(a => /win.*x64.*\.zip$/i.test(a.name || ""));
+            });
+            const releases = await listResp.json();
+            let asset = null;
+            for (const release of Array.isArray(releases) ? releases : []) {
+              const win = (release.assets || []).find(a => /bin-win-cpu-x64\.zip$/i.test(a.name || ""))
+                || (release.assets || []).find(a => /bin-win-vulkan-x64\.zip$/i.test(a.name || ""))
+                || (release.assets || []).find(a => /bin-win.*x64\.zip$/i.test(a.name || ""));
+              if (win) { asset = win; break; }
+            }
             if (!asset) throw new Error("Fant ingen Windows-x64-binær i llama.cpp-releases.");
             const dir = path.join(os.homedir(), ".omp", "llama");
             fs.mkdirSync(dir, { recursive: true });

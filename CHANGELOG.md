@@ -1,3 +1,96 @@
+## Bridge 2.14.2 / Desktop 0.9.35 / Android 1.0.42 — llama.cpp-installer rettet
+
+- Bridge: `POST /api/llama/install` så bare på «latest»-releasen, som ikke inneholder
+  Windows-binærer. Nå skannes de ti nyeste releasene etter `bin-win-cpu-x64.zip`
+  (fallback Vulkan). Verifisert: installerte llama-server.exe på ~5 s.
+- Full GGUF-kjede verifisert: `tinyllamas/stories15M-q4_0.gguf` ble lastet ned, registrert
+  som server på port 8127 og svarte på `/v1/models`.
+- Testserveren og testmodellen er fjernet etterpå.
+- CHANGELOG og `docs/RELEASE.md` er oppdatert med hele 2.11.x–2.14.x-løpet og den faktiske
+  bygge-/publiseringsflyten.
+## Bridge 2.14.1 / Desktop 0.9.35 / Android 1.0.42 — søk på mobil og søkefiks
+
+- Android: «Modeller og nøkler» har fått «Søk etter modell» med treffliste og «Last ned».
+  Søket bruker samme bridge-endepunkt som Desktop (Ollama + Hugging Face).
+- Feil funnet i grundig test: søkeruten i bridge brukte `searchTerm`, som bare fantes i
+  assistent-ruten, så alle søk ga null treff. Nå brukes riktig `query`, og treff som kan
+  lastes ned med Ollama sorteres først.
+
+## Bridge 2.14.0 / Desktop 0.9.35 / Android 1.0.39 — modellassistent overalt
+
+- Android: Modellassistent øverst i «Modeller og nøkler» — spør om modeller og få svar fra
+  den lokale modellen via bridgen.
+- Desktop: ny rad «Modellassistent (DeepSeek-agent)» i Samtaleinnstillinger som åpner
+  modellvinduet med assistent-chatten.
+
+## Bridge 2.13.2 / Desktop 0.9.34 / Android 1.0.38 — GGUF-server og llama.cpp-installer
+
+- Bridge: `POST /api/llama/install` laster ned nyeste Windows-x64 llama.cpp fra GitHub,
+  pakker ut og finner `llama-server.exe` med jobbfremdrift.
+- Bridge: `POST /api/models/gguf/install` slår opp GGUF-filer i et Hugging Face-repo
+  (Q4_K_M foretrukket), laster ned, registrerer en llama.cpp-server på ledig port og
+  starter den.
+- Desktop: HF-treff har «Server»-handling, og modellvinduet har «Installer llama.cpp».
+
+## Bridge 2.13.0 / Desktop 0.9.32 / Android 1.0.38 — modellassistent
+
+- Bridge: `POST /api/assistant/chat` svarer med den residente lokale modellen og en fast
+  systemprompt om modellvalg; faller tilbake til et deterministisk svar uten modell.
+- Desktop: chat-panel i modellvinduet med historikk.
+
+## Bridge 2.12.4 / Desktop 0.9.31 / Android 1.0.38 — sletting med rester
+
+- Bridge: `POST /api/models/delete` prøver Ollama først; finnes ikke modellen der, stoppes
+  og fjernes en registrert llama.cpp-server med samme navn/id.
+
+## Bridge 2.12.3 / Desktop 0.9.31 / Android 1.0.38 — QR-paring tilbake
+
+- Desktop: «Koble til Android (QR)» i Innstillinger henter `GET /api/pairing` og tegner en
+  ekte QR (`omp2://host:port?token=…`) med ZXing, pluss «Kopier lenke».
+- Android: `pair()` godtar `omp2://…` direkte, i tillegg til de gamle ticket-lenkene.
+
+## Bridge 2.12.2 / Desktop 0.9.30 / Android 1.0.37 — modellrådgiver
+
+- Bridge: `POST /api/assistant` tolker behov (koding/chat/vision/liten), søker Ollama og
+  Hugging Face, rangerer treff og foreslår modeller.
+- Desktop: «Spør rådgiveren» i modellvinduet med forslag og «Last ned».
+
+## Bridge 2.12.0 / Desktop 0.9.29 / Android 1.0.37 — modellsøk
+
+- Bridge: `GET /api/models/search?q=` søker i Ollama-biblioteket og Hugging Face (GGUF).
+- Desktop: søkefelt med resultatliste i modellvinduet.
+
+## Bridge 2.11.8 / Desktop 0.9.28 / Android 1.0.37 — én sann arbeidstilstand
+
+- Bridge: `working` er med i `state`-frames, sann ved tur, komprimering eller forberedelse.
+- Android og Desktop: `busy` bruker `working`, så stopp-knappen vises når noe jobber.
+- Varselbanneret har fått «Stopp», og vaktteksten skiller komprimering fra klargjøring.
+- Dobbeltsending-vakt (`sending`); utkastet tømmes ved sending, og «Modell klar»
+  nullstilles når en ny prompt starter.
+
+## Bridge 2.11.7 / Desktop 0.9.27 / Android 1.0.36 — Ny samtale ved full kontekst
+
+- Android og Desktop: varselet om full kontekst har fått en «Ny samtale»-knapp som starter
+  en fersk samtale i samme prosjekt.
+
+## Bridge 2.11.6 / Desktop 0.9.26 / Android 1.0.35 — kontekstvakt
+
+- Bridge: `/api/prompt` avviser med tydelig melding når konteksten er over modellvinduet.
+- Android og Desktop: samme forhåndssjekk før sending, så man slipper en heng.
+
+## Bridge 2.11.5 / Desktop 0.9.25 / Android 1.0.34 — fastlåst tur ryddes automatisk
+
+- Bridge: før prompt- og modellbytte-vakten kalles `clearStaleTurn`: har turen vært uten
+  aktivitet i over 20 s, avbrytes den, GPU-låsen frigjøres og `turn_stalled` sendes.
+- Kombinert med turvakten (90 s) og feil-frame-håndteringen i 2.11.4.
+
+## Bridge 2.11.4 / Desktop 0.9.25 / Android 1.0.34 — turen avsluttes på feil-frame
+
+- Bridge: `error`, `stream_stalled` og `prompt_error` avslutter turen, frigjør GPU-låsen og
+  broadcaster `turn_stalled`.
+- Bridge: turvakt som frigjør etter 90 s uten frames.
+- Android: `isCompacting` regnes som opptatt, så stopp-knappen blir stående og vakten ikke
+  nullstiller UI-et under komprimering. «Frigjør» gir status (busy/ok/feil).
 ## Bridge 2.10.9 / Desktop 0.9.22 / Android 1.0.30 — Bolk 7: tydelig når eksakte alarmer er av
 
 - Android: Rutiner viser nå et varsel når eksakte alarmer er avslått, med en knapp som
