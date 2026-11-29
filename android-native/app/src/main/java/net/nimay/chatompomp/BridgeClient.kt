@@ -10,6 +10,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+/** The saved token no longer matches the bridge; the user must scan again. */
+class PairingExpiredException : java.io.IOException("Paringen er utdatert – skann QR-koden på nytt.")
+
 /** A pairing: which bridge, and the pairing token. */
 data class Pairing(val origin: String, val credential: String)
 
@@ -37,22 +40,76 @@ class BridgeClient(private val context: Context) {
     var pairing: Pairing? = null
         private set
 
+    var pairings: List<Pairing> = emptyList()
+        private set
+
     init {
-        val origin = prefs.getString("origin", null)
-        val credential = prefs.getString("credential", null)
-        if (!origin.isNullOrBlank() && !credential.isNullOrBlank()) pairing = Pairing(origin, credential)
+        reload()
     }
 
+    /** Rebuild the saved PC list, migrating the old single-pairing keys. */
+    private fun reload() {
+        val list = mutableListOf<Pairing>()
+        val raw = prefs.getString("pcs", null)
+        if (!raw.isNullOrBlank()) {
+            runCatching {
+                val arr = org.json.JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val origin = o.optString("origin")
+                    val credential = o.optString("credential")
+                    if (origin.isNotBlank() && credential.isNotBlank()) list += Pairing(origin, credential)
+                }
+            }
+        }
+        val legacyOrigin = prefs.getString("origin", null)
+        val legacyCredential = prefs.getString("credential", null)
+        if (!legacyOrigin.isNullOrBlank() && !legacyCredential.isNullOrBlank() && list.none { it.origin == legacyOrigin }) {
+            list += Pairing(legacyOrigin, legacyCredential)
+        }
+        pairings = list
+        val active = prefs.getString("active", null)
+        pairing = list.firstOrNull { it.origin == active } ?: list.lastOrNull()
+        persist()
+    }
+
+    private fun persist() {
+        val arr = org.json.JSONArray()
+        for (p in pairings) arr.put(JSONObject().put("origin", p.origin).put("credential", p.credential))
+        prefs.edit()
+            .putString("pcs", arr.toString())
+            .putString("active", pairing?.origin ?: "")
+            .remove("origin")
+            .remove("credential")
+            .apply()
+    }
+
+    /** Add (or refresh) a PC and make it the active one. */
     fun save(pairing: Pairing) {
+        pairings = pairings.filter { it.origin != pairing.origin } + pairing
         this.pairing = pairing
-        prefs.edit().putString("origin", pairing.origin).putString("credential", pairing.credential).apply()
+        persist()
     }
 
+    fun activate(origin: String): Boolean {
+        val match = pairings.firstOrNull { it.origin == origin } ?: return false
+        pairing = match
+        persist()
+        return true
+    }
+
+    fun remove(origin: String): Boolean {
+        val before = pairings.size
+        pairings = pairings.filter { it.origin != origin }
+        if (pairing?.origin == origin) pairing = pairings.lastOrNull()
+        persist()
+        return pairings.size != before
+    }
+
+    /** Disconnect the active PC only; the other PCs and settings stay. */
     fun forget() {
-        pairing = null
-        prefs.edit().clear().apply()
+        pairing?.let { remove(it.origin) } ?: persist()
     }
-
     fun saveDraft(key: String, value: String) {
         prefs.edit().putString("draft:" + key, value).apply()
     }
@@ -149,6 +206,9 @@ class BridgeClient(private val context: Context) {
     suspend fun delete(path: String, query: Map<String, String> = emptyMap()): JSONObject =
         call("DELETE", path, query, null)
 
+    /** Called from a bridge call when the saved token is rejected (HTTP 401). */
+    @Volatile var onUnauthorized: (() -> Unit)? = null
+
     private suspend fun call(method: String, path: String, query: Map<String, String>, body: JSONObject?): JSONObject =
         withContext(Dispatchers.IO) {
             val url = buildUrl(path, query)
@@ -160,6 +220,10 @@ class BridgeClient(private val context: Context) {
             }
             apiClient.newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string() ?: ""
+                if (response.code == 401 || response.code == 403) {
+                    runCatching { onUnauthorized?.invoke() }
+                    throw PairingExpiredException()
+                }
                 if (!response.isSuccessful) {
                     val message = runCatching { JSONObject(text).optString("error") }.getOrNull()
                     throw IllegalStateException(message?.takeIf { it.isNotBlank() } ?: "HTTP ${response.code}")

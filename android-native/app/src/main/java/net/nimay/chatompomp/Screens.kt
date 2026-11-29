@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Delete
@@ -101,7 +102,7 @@ import kotlinx.coroutines.launch
 // ------------------------------------------------------------------ pairing
 
 @Composable
-fun PairingScreen(vm: AppViewModel) {
+fun PairingScreen(vm: AppViewModel, onPaired: () -> Unit = {}, onBack: (() -> Unit)? = null) {
     var link by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
     var scanning by remember { mutableStateOf(false) }
@@ -111,7 +112,7 @@ fun PairingScreen(vm: AppViewModel) {
         QrScanner(
             onFound = { text ->
                 scanning = false
-                scope.launch { vm.pair(text).onFailure { vm.reportError(it.message ?: "Paring feilet.") } }
+                scope.launch { vm.pair(text).onSuccess { onPaired() }.onFailure { vm.reportError(it.message ?: "Paring feilet.") } }
             },
             onCancel = { scanning = false },
         )
@@ -119,6 +120,11 @@ fun PairingScreen(vm: AppViewModel) {
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        if (onBack != null) {
+            Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = t("Tilbake", "Back")) }
+            }
+        }
         Column(
             Modifier.fillMaxSize().padding(28.dp),
             verticalArrangement = Arrangement.Center,
@@ -176,7 +182,7 @@ fun PairingScreen(vm: AppViewModel) {
                     if (link.isNotBlank() && !working) {
                         working = true
                         scope.launch {
-                            vm.pair(link.trim())
+                            vm.pair(link.trim()).onSuccess { onPaired() }
                             working = false
                         }
                     }
@@ -205,6 +211,8 @@ fun MainApp(vm: AppViewModel) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showNewChat by remember { mutableStateOf(false) }
+    var showPcs by remember { mutableStateOf(false) }
+    var showAddPc by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("chat") }
     LaunchedEffect(Unit) { vm.refresh() }
     vm.approval?.let { ApprovalDialog(vm, it) }
@@ -215,6 +223,29 @@ fun MainApp(vm: AppViewModel) {
         return
     }
 
+
+    val screenParent = when (screen) {
+        "sources", "routine" -> "routines"
+        "files", "git", "terminal", "devices", "voice", "wol" -> "tools"
+        else -> "chat"
+    }
+    BackHandler(
+        enabled = vm.diffText != null || showNewChat || showPcs || showAddPc ||
+            screen != "chat" || drawerState.isOpen,
+    ) {
+        when {
+            vm.diffText != null -> vm.closeDiff()
+            showAddPc -> showAddPc = false
+            showPcs -> showPcs = false
+            showNewChat -> showNewChat = false
+            screen != "chat" -> screen = screenParent
+            else -> scope.launch { drawerState.close() }
+        }
+    }
+    if (showAddPc) {
+        PairingScreen(vm, onPaired = { showAddPc = false }, onBack = { showAddPc = false })
+        return
+    }
 
     when (screen) {
         "routines" -> {
@@ -248,7 +279,7 @@ fun MainApp(vm: AppViewModel) {
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
-                DrawerContent(vm, drawerState, scope, onOpenScreen = { screen = it }, onNewChat = { showNewChat = true })
+                DrawerContent(vm, drawerState, scope, onOpenScreen = { screen = it }, onNewChat = { showNewChat = true }, onPcs = { showPcs = true })
             }
         },
     ) {
@@ -287,11 +318,30 @@ fun MainApp(vm: AppViewModel) {
             },
             bottomBar = { ComposerBar(vm, onOpenPlugins = { screen = "plugins" }) },
         ) { padding ->
-            ChatList(vm, Modifier.padding(padding))
+            Column(Modifier.padding(padding)) {
+                if (vm.pairingExpired) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+                            .clickable { showAddPc = true },
+                    ) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t("Paringen er utløpt", "Pairing expired"), style = MaterialTheme.typography.titleSmall)
+                                Text(t("Skann QR-koden på nytt for å koble til PC-en.", "Scan the QR code again to reconnect."), style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(t("Skann QR", "Scan QR"), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                ChatList(vm, Modifier.weight(1f))
+            }
         }
     }
 
     if (showNewChat) NewChatSheet(vm, onDismiss = { showNewChat = false })
+    if (showPcs) PcDialog(vm, onDismiss = { showPcs = false }, onAdd = { showPcs = false; showAddPc = true })
 }
 
 @Composable
@@ -436,6 +486,7 @@ private fun DrawerContent(
     scope: kotlinx.coroutines.CoroutineScope,
     onOpenScreen: (String) -> Unit,
     onNewChat: () -> Unit,
+    onPcs: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var projectFilter by remember { mutableStateOf<String?>(null) }
@@ -466,7 +517,7 @@ private fun DrawerContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("OMP", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { vm.forget() }) { Text(t("Koble fra", "Disconnect")) }
+            TextButton(onClick = onPcs) { Text(t("PC-er", "PCs")) }
         }
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -1894,4 +1945,44 @@ private fun formatTokens(value: Int): String = when {
     value >= 1_000_000 -> String.format(java.util.Locale.US, "%.1fM", value / 1_000_000.0)
     value >= 1_000 -> String.format(java.util.Locale.US, "%.0fK", value / 1_000.0)
     else -> value.toString()
+}
+
+@Composable
+fun PcDialog(vm: AppViewModel, onDismiss: () -> Unit, onAdd: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(t("PC-er", "PCs")) },
+        text = {
+            Column {
+                if (vm.pcs.isEmpty()) {
+                    Text(t("Ingen PC-er er paret ennå.", "No PCs paired yet."), style = MaterialTheme.typography.bodySmall)
+                }
+                for (pc in vm.pcs) {
+                    val active = pc.origin == vm.pairing?.origin
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { vm.switchPc(pc.origin); onDismiss() }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pc.origin.replace("http://", "").replace("https://", ""), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                            if (active) Text(t("Aktiv", "Active"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (active) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        IconButton(onClick = { vm.removePc(pc.origin) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = t("Fjern", "Remove"))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAdd) { Text(t("Legg til PC", "Add PC")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(t("Lukk", "Close")) }
+        },
+    )
 }

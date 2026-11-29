@@ -1,3 +1,15 @@
+## Bridge 2.15.0 / Desktop 0.9.35 / Android 1.0.43 — flere PC-er, sveip tilbake og paringsvern
+
+- Android: **flere PC-er er tilbake**. Skuffen har «PC-er» med liste, aktiv markering,
+  bytte, fjerning og «Legg til PC». Gamle enkeltparinger migreres automatisk.
+- Android: **«Koble fra» sletter ikke lenger alt** — bare den aktive PC-en. Tema, utkast,
+  språk og andre PC-er beholdes.
+- Android: **sveip tilbake med tommelen** går et hakk tilbake i appen i stedet for å lukke
+  den: underside → forelder, skuff → lukk, dialog/ark → lukk, og rot → avslutt.
+- Android: **paringsvern** — når bridgen avviser tokenet (401/403) vises et tydelig varsel
+  «Paringen er utløpt» med «Skann QR» i stedet for stille feil.
+- Verifisert på emulator: PC-listen viser aktiv PC, og sveip fra venstre kant gikk fra
+  Filer → Verktøy → samtale uten å avslutte appen.
 ## Bridge 2.14.2 / Desktop 0.9.35 / Android 1.0.42 — llama.cpp-installer rettet
 
 - Bridge: `POST /api/llama/install` så bare på «latest»-releasen, som ikke inneholder

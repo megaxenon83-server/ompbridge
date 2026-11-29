@@ -33,6 +33,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var pairing by mutableStateOf(bridge.pairing)
         private set
+    var pcs by mutableStateOf(bridge.pairings)
+        private set
+    var pairingExpired by mutableStateOf(false)
+        private set
+
+    init {
+        bridge.onUnauthorized = { if (pairing != null) pairingExpired = true }
+    }
     var sessions by mutableStateOf<List<SessionInfo>>(emptyList())
         private set
     var activeFile by mutableStateOf("")
@@ -228,6 +236,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val stored = Pairing("http://$host:$port", token)
                 bridge.save(stored)
                 pairing = stored
+            pcs = bridge.pairings
                 return@runCatching Unit
             }
             val start = link.indexOf("chatomp://pair/")
@@ -259,19 +268,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             android.util.Log.i("ChatOmpPair", "paired origin=${stored.origin} credentialLen=${stored.credential.length}")
             bridge.save(stored)
             pairing = stored
+            pcs = bridge.pairings
+            pairingExpired = false
             Unit
         }.onFailure { android.util.Log.e("ChatOmpPair", "pair failed", it) }
     }
 
     fun forget() {
         bridge.forget()
-        pairing = null
+        pcs = bridge.pairings
+        pairing = bridge.pairing
+        if (pairing == null) {
+            sessions = emptyList()
+            messages = emptyList()
+            activeFile = ""
+            stopEvents()
+        } else {
+            resetForPcSwitch()
+        }
+    }
+
+    /** Switch which paired PC this app talks to. */
+    fun switchPc(origin: String) {
+        if (bridge.activate(origin)) {
+            pairingExpired = false
+            pairing = bridge.pairing
+            pcs = bridge.pairings
+            resetForPcSwitch()
+        }
+    }
+
+    fun removePc(origin: String) {
+        bridge.remove(origin)
+        pcs = bridge.pairings
+        pairing = bridge.pairing
+        if (pairing == null) {
+            sessions = emptyList()
+            messages = emptyList()
+            activeFile = ""
+            stopEvents()
+        } else {
+            resetForPcSwitch()
+        }
+    }
+
+    private fun resetForPcSwitch() {
+        error = ""
         sessions = emptyList()
         messages = emptyList()
         activeFile = ""
+        activeCwd = ""
+        activeTitle = ""
+        stream = StreamState()
         stopEvents()
+        startEvents()
+        refresh()
     }
-
     // ---------------------------------------------------------------- data
 
     fun refresh() {
