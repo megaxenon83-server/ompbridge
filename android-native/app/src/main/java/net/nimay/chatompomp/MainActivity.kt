@@ -23,6 +23,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashLog()
         handleIntent(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -55,6 +56,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Write uncaught exceptions to a file we can pull with adb, then rethrow. */
+    private fun installCrashLog() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                val dir = getExternalFilesDir(null) ?: filesDir
+                val file = java.io.File(dir, "crash.txt")
+                file.appendText(
+                    "\n=== " + java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                        " (" + thread.name + ") ===\n" + android.util.Log.getStackTraceString(error) + "\n",
+                )
+            }
+            previous?.uncaughtException(thread, error)
+        }
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

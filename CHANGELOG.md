@@ -1,3 +1,8 @@
+## Bridge 2.15.2 / Desktop 0.9.35 / Android 1.0.46 — krasjlogg
+
+- Android: uinnfangede krasj skrives til `Android/data/net.nimay.chatompomp/files/crash.txt`
+  slik at de kan hentes ut og analyseres i stedet for å forsvinne.
+- Stress-testet: fire bytter mellom gpt-oss:20b og inkling-2-mini-polystrata uten krasj.
 ## Bridge 2.15.1 / Desktop 0.9.35 / Android 1.0.45 — Innstillinger tilbake, modellbytte fikset
 
 - Android: **Innstillinger-skjerm** med språk, **tema-velger**, light context, arbeidsmodus og
