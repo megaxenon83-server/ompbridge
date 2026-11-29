@@ -352,7 +352,7 @@ const ASSISTANT = {
   model: String(CONFIG.assistant.model || ""),
   startCommand: String(CONFIG.assistant.startCommand || ""),
 };
-const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [] };
+const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [], wasRunning: [] };
 let assistantIdleTimer = null;
 
 function assistantWarm() {
@@ -401,7 +401,7 @@ async function endAssistantIdle() {
   }
   const modelDropped = await unloadAssistantModel();
   const restarted = [];
-  for (const id of assistantState.unloadedServers.slice()) {
+  for (const id of assistantState.wasRunning.slice()) {
     const server = (localModels.loadManagedServers() || []).find((item) => item.id === id);
     if (!server) continue;
     try {
@@ -412,6 +412,7 @@ async function endAssistantIdle() {
     }
   }
   assistantState.unloadedServers = [];
+  assistantState.wasRunning = [];
   log("info", `Talemodus utloep: talemotor ${unloaded ? "lastet ut" : "var ikke lastet"}` +
     `${modelDropped ? ", assistentmodellen sluppet" : ""}` +
     `${restarted.length ? `; startet ${restarted.join(", ")}` : ""}`);
@@ -493,6 +494,7 @@ async function gpuUsedMb() {
 async function releaseAllVram() {
   const released = [];
   assistantState.unloadedServers = [];
+  assistantState.wasRunning = [];
   let servers = [];
   try {
     servers = localModels.loadManagedServers() || [];
@@ -504,7 +506,8 @@ async function releaseAllVram() {
       // Assistentens egen modell skal bli staaende - den er en av dem vi vil ha.
       if (ASSISTANT.model && server.modelId === ASSISTANT.model) continue;
       const status = await localModels.serverStatus(server).catch(() => null);
-      if (status && status.loaded === false) continue;
+      if (status && status.running) assistantState.wasRunning.push(server.id);
+      if (status && status.loaded === false && !status.running) continue;
       try {
         await localModels.cancelManaged(server);
       } catch {
@@ -540,6 +543,28 @@ async function releaseAllVram() {
     }
   } catch {
     // Ollama kjoerer ikke
+  }
+  // Noen servere (PolyStrata har vist dette) svarer «unloaded» men beholder
+  // minnet i prosessen. Da stopper vi prosessen og venter til kortet faktisk
+  // er ledig - ellers faar ikke assistentmodellen plass.
+  let held = await gpuUsedMb();
+  if (held != null && held > 4000) {
+    for (const server of servers) {
+      if (!server.control || !server.control.stop) continue;
+      try {
+        await localModels.stopManagedServer(server);
+        released.push({ engine: server.engine || server.provider, model: server.modelId || server.id, via: "stop" });
+        if (!assistantState.unloadedServers.includes(server.id)) assistantState.unloadedServers.push(server.id);
+        log("info", `Stoppet ${server.id}: den holdt fortsatt ${held} MiB VRAM`);
+      } catch (error) {
+        log("warn", `Kunne ikke stoppe ${server.id}: ${error.message}`);
+      }
+    }
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((done) => setTimeout(done, 500));
+      held = await gpuUsedMb();
+      if (held == null || held <= 4000) break;
+    }
   }
   return released;
 }
@@ -3476,9 +3501,9 @@ async function handle(req, res) {
           // allerede lastet ut
         }
         await unloadAssistantModel();
-        // Gi plassen tilbake: start de serverne vi lastet ut da talemodus startet.
+        // Gi plassen tilbake: start de serverne som var i bruk foer talemodus tok over.
         const restarted = [];
-        for (const id of assistantState.unloadedServers.slice()) {
+        for (const id of assistantState.wasRunning.slice()) {
           const server = (localModels.loadManagedServers() || []).find((item) => item.id === id);
           if (!server) continue;
           try {
