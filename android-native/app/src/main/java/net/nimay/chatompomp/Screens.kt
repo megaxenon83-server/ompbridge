@@ -607,15 +607,11 @@ private fun DrawerContent(
                 }
             }
         }
-        HorizontalDivider(Modifier.padding(top = 4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            SidebarIcon(Icons.Filled.PlayCircle, "Rutiner") { openScreen("routines") }
-            SidebarIcon(Icons.Filled.Folder, "Filer") { openScreen("files") }
-            SidebarIcon(Icons.Filled.AccountTree, "Git") { openScreen("git") }
-            SidebarIcon(Icons.Filled.Terminal, "Terminal") { openScreen("terminal") }
-            SidebarIcon(Icons.Filled.PhoneAndroid, "Enheter") { openScreen("devices") }
-            SidebarIcon(Icons.Filled.Build, "Verktøy") { openScreen("tools") }
-            SidebarIcon(Icons.Filled.Settings, "Innstillinger") { openScreen("settings") }
+        HorizontalDivider(Modifier.padding(top = 6.dp, bottom = 2.dp))
+        Column(Modifier.fillMaxWidth()) {
+            DrawerNavRow(Icons.Filled.PlayCircle, t("Rutiner", "Routines")) { openScreen("routines") }
+            DrawerNavRow(Icons.Filled.Build, t("Verktøy", "Tools")) { openScreen("tools") }
+            DrawerNavRow(Icons.Filled.Settings, t("Innstillinger", "Settings")) { openScreen("settings") }
         }
     }
     renameTarget?.let { target ->
@@ -2071,4 +2067,21 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
 @Composable
 private fun Label(text: String) {
     Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun DrawerNavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.weight(1f))
+        Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

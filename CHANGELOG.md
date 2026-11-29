@@ -1,3 +1,9 @@
+## Bridge 2.15.3 / Desktop 0.9.35 / Android 1.0.47 — roligere skuff
+
+- Android: den fullpakkede ikonstripen nederst i skuffen er erstattet av tre rene rader
+  med ikon, navn og chevron: **Rutiner**, **Verktøy** og **Innstillinger**. Git, Terminal,
+  Filer, Enheter, Tale, Wake-on-LAN og Modeller og nøkler ligger inne i Verktøy.
+- Etikettene klippes ikke lenger, og raden følger samme stil som samtalelisten.
 ## Bridge 2.15.2 / Desktop 0.9.35 / Android 1.0.46 — krasjlogg
 
 - Android: uinnfangede krasj skrives til `Android/data/net.nimay.chatompomp/files/crash.txt`
