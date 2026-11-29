@@ -135,10 +135,14 @@ class BridgeClient(private val prefs: Prefs) {
         query: Map<String, String>,
         body: JSONObject?,
     ): JSONObject = withContext(Dispatchers.IO) {        val current = pairing ?: throw IllegalStateException("Ikke koblet til en PC.")
+        // OkHttp krever en body paa POST/PUT og kaster «method POST must have a
+        // request body» ellers. Broen tar imot tom JSON, saa vi sender «{}».
+        val payload = body?.toString()
+            ?: if (method == "POST" || method == "PUT") "{}" else null
         val request = Request.Builder()
             .url(buildUrl(current.origin, path, query))
             .header("Authorization", "Bearer " + current.token)
-            .method(method, body?.toString()?.toRequestBody(JSON))
+            .method(method, payload?.toRequestBody(JSON))
             .build()
         apiClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
