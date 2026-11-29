@@ -115,7 +115,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var noticeText by mutableStateOf("")
         private set
-    var themeId by mutableStateOf("omp")
+    var themeId by mutableStateOf("nimay")
         private set
     var lang by mutableStateOf(AppLang.NB)
         private set

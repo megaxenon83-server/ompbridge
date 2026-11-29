@@ -75,7 +75,7 @@ class Prefs {
 
     // ------------------------------------------------------- theme, language, UI
 
-    fun themeId(): String = string("themeId", "omp")
+    fun themeId(): String = string("themeId", "nimay")
 
     fun lang(): AppLang = runCatching { AppLang.valueOf(string("lang", "NB")) }.getOrDefault(AppLang.NB)
 

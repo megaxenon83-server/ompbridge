@@ -82,7 +82,7 @@ class ChatViewModel {
     }
     var contextWindow by mutableStateOf(0)
         private set
-    var themeId by mutableStateOf("omp")
+    var themeId by mutableStateOf("nimay")
         private set
     var lang by mutableStateOf(AppLang.NB)
         private set

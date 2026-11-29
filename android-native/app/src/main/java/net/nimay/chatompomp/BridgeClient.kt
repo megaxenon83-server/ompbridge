@@ -125,7 +125,7 @@ class BridgeClient(private val context: Context) {
     fun saveLang(value: String) { prefs.edit().putString("lang", value).apply() }
 
 
-    fun loadThemeId(): String = prefs.getString("themeId", "omp") ?: "omp"
+    fun loadThemeId(): String = prefs.getString("themeId", "nimay") ?: "nimay"
 
     fun saveThemeId(id: String) { prefs.edit().putString("themeId", id).apply() }
 

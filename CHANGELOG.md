@@ -1,3 +1,9 @@
+## Bridge 2.16.2 / Desktop 0.10.1 / Android 1.1.2 — gyldig standardtema
+
+- Desktop og Android: standardtemaet var fortsatt `omp`, en palett som ikke finnes lenger, saa
+  nye installasjoner falt tilbake til foerste tema. Standard er naa `nimay`.
+- Verifisert: Desktop-temabytte via UI (Tema-dialogen) bytter palett umiddelbart og lagres i
+  `settings.json`; Claude Code-temaet gir coral-aksent og nesten-sort bakgrunn.
 ## Bridge 2.16.1 / Desktop 0.10.0 / Android 1.1.1 — feilvarsler ryddes ved navigasjon
 
 - Android: feil fra en verktøyskjerm (for eksempel Git) henger ikke lenger igjen på chat-skjermen;
