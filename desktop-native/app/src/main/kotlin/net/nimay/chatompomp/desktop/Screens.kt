@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
@@ -527,7 +526,6 @@ private fun Sidebar(
             SidebarIcon(Icons.Filled.AccountTree, "Git", screen == "git") { onOpenScreen("git") }
             SidebarIcon(Icons.Filled.Terminal, "Terminal", screen == "terminal") { onOpenScreen("terminal") }
             SidebarIcon(Icons.Filled.PhoneAndroid, t("Enheter", "Devices"), screen == "devices") { onOpenScreen("devices") }
-            SidebarIcon(Icons.Filled.RecordVoiceOver, t("Tale", "Voice"), screen == "voice") { onOpenScreen("voice") }
         }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp),

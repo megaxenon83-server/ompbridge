@@ -16,7 +16,7 @@ import org.json.JSONObject
 /**
  * The desktop twin of android-native's AppViewModel: same state names, same
  * bridge calls, same SSE handling, minus the phone-only features (files, git,
- * terminal, adb, voice, wake-on-LAN, QR scanning).
+ * terminal, adb, wake-on-LAN, QR scanning).
  *
  * Everything the UI reads is Compose state, so a frame arriving from the bridge
  * repaints the chat without any adapter layer.
@@ -171,17 +171,6 @@ class ChatViewModel {
     var adbError by mutableStateOf("")
         private set
     var adbBusy by mutableStateOf(false)
-        private set
-
-    // ------------------------------------------------------------------- voice
-
-    var voiceLocal by mutableStateOf<JSONObject?>(null)
-        private set
-    var voiceEngines by mutableStateOf<JSONObject?>(null)
-        private set
-    var voiceNotice by mutableStateOf("")
-        private set
-    var voiceBusy by mutableStateOf(false)
         private set
 
     val theme: ThemeSpec get() = themeById(themeId)
@@ -1330,52 +1319,6 @@ class ChatViewModel {
         val devices = adbStatus?.optJSONArray("devices") ?: return emptyList()
         return (0 until devices.length()).mapNotNull { devices.optJSONObject(it) }
     }
-
-    // ---------------------------------------------------------------- voice
-
-    fun loadVoice() {
-        scope.launch {
-            runCatching {
-                voiceLocal = bridge.get("/api/voice/local")
-                voiceEngines = bridge.get("/api/voice/engines")
-                voiceNotice = ""
-            }.onFailure { voiceNotice = it.message ?: "Kunne ikke hente tale-status." }
-        }
-    }
-
-    fun speak(text: String) {
-        if (text.isBlank()) return
-        scope.launch {
-            voiceBusy = true
-            runCatching {
-                bridge.post("/api/voice/speak", JSONObject().apply { put("text", text) })
-                voiceNotice = "Sendt til opplesing."
-            }.onFailure { voiceNotice = it.message ?: "Opplesing feilet." }
-            voiceBusy = false
-        }
-    }
-
-    fun voiceStart() {
-        scope.launch {
-            runCatching {
-                bridge.post("/api/voice/start")
-                voiceNotice = "Lytting startet."
-            }.onFailure { voiceNotice = it.message ?: "Kunne ikke starte lytting." }
-            loadVoice()
-        }
-    }
-
-    fun voiceStop() {
-        scope.launch {
-            runCatching {
-                bridge.post("/api/voice/stop")
-                voiceNotice = "Lytting stoppet."
-            }.onFailure { voiceNotice = it.message ?: "Kunne ikke stoppe lytting." }
-            loadVoice()
-        }
-    }
-
-    fun dismissVoiceNotice() { voiceNotice = "" }
 
     // ---------------------------------------------------------------- UI state
 

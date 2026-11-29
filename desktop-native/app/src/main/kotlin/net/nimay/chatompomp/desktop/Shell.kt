@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.RecordVoiceOver
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -466,7 +465,6 @@ private fun SidebarFooter(
         Triple("git", t("Git", "Git"), Icons.Outlined.AccountTree),
         Triple("terminal", t("Terminal", "Terminal"), Icons.Filled.Terminal),
         Triple("devices", t("Enheter", "Devices"), Icons.Outlined.PhoneAndroid),
-        Triple("voice", t("Tale", "Voice"), Icons.Outlined.RecordVoiceOver),
     )
     Column(Modifier.fillMaxWidth().background(theme.sidebar).padding(horizontal = 8.dp, vertical = 6.dp)) {
         items.forEach { (id, label, icon) ->
@@ -501,7 +499,6 @@ private fun ToolRail(theme: ThemeSpec, screen: String, onGo: (String) -> Unit) {
         Triple("git", t("Git", "Git"), Icons.Outlined.AccountTree),
         Triple("terminal", t("Terminal", "Terminal"), Icons.Filled.Terminal),
         Triple("devices", t("Enheter", "Devices"), Icons.Outlined.PhoneAndroid),
-        Triple("voice", t("Tale", "Voice"), Icons.Outlined.RecordVoiceOver),
     )
     Row(
         Modifier.fillMaxWidth().height(44.dp),
@@ -1267,7 +1264,6 @@ private fun CommandOverlay(vm: ChatViewModel, onDismiss: () -> Unit, onGo: (Stri
         Triple(t("Git", "Git"), "git", Icons.Outlined.AccountTree),
         Triple(t("Terminal", "Terminal"), "terminal", Icons.Filled.Terminal),
         Triple(t("Enheter", "Devices"), "devices", Icons.Outlined.PhoneAndroid),
-        Triple(t("Tale", "Voice"), "voice", Icons.Outlined.RecordVoiceOver),
     )
     val sessions = remember(vm.sessions, query) {
         if (query.isBlank()) emptyList() else vm.sessions.filter { it.title.contains(query, true) }.take(6)
