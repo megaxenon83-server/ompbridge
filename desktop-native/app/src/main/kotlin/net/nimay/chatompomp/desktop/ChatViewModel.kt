@@ -619,6 +619,7 @@ class ChatViewModel {
                 busy = false
                 stream = stream.copy(active = false, phase = "")
                 if (streamingId.isNotBlank()) finalizeStreaming()
+                speakLastAnswer()
             }
             "ui_request", "extension_ui_request" -> approval = frame
             "ui_cancel" -> if (approval?.optString("id") == frame.optString("targetId")) approval = null
@@ -683,6 +684,19 @@ class ChatViewModel {
         busy = true
         draft = ""
         prefs.saveDraft(activeFile, "")
+        // I talemodus sier hun et kort fyllord hvis svaret lar vente paa seg.
+        fillerJob?.cancel()
+        if (isVoiceMode()) {
+            fillerJob = scope.launch {
+                delay(900)
+                if (!busy) return@launch
+                runCatching {
+                    val clip = bridge.post("/assistant/filler")
+                    val audio = clip.optString("audio")
+                    if (audio.isNotBlank()) AssistantAudio.play(java.util.Base64.getDecoder().decode(audio))
+                }
+            }
+        }
         if (activeFile == freshSessionFile) {
             val computed = deriveTitle(value)
             if (computed.isNotBlank()) {
@@ -1409,6 +1423,12 @@ class ChatViewModel {
 
     private val assistantMic = AssistantAudio.Mic()
     private var assistantLevelJob: Job? = null
+    // Talemodus varer i to minutter etter siste mikrobruk - samme vindu som
+    // broen holder motoren varm. Innenfor vinduet leses svar hoeyt.
+    private var voiceUntil = 0L
+    private var fillerJob: Job? = null
+
+    fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil
 
     fun clearAssistantNotice() { assistantNotice = "" }
 
@@ -1437,6 +1457,7 @@ class ChatViewModel {
                 return@launch
             }
             assistantListening = true
+            voiceUntil = System.currentTimeMillis() + 120_000
             assistantLevelJob?.cancel()
             assistantLevelJob = scope.launch {
                 while (assistantListening) {
@@ -1483,6 +1504,13 @@ class ChatViewModel {
                 AssistantAudio.play(java.util.Base64.getDecoder().decode(b64))
             }.onFailure { assistantNotice = it.message ?: "Kunne ikke lese opp." }
         }
+    }
+
+    /** Leser det siste svaret hoeyt, men bare naar talemodus er aktiv. */
+    private fun speakLastAnswer() {
+        if (!isVoiceMode()) return
+        val text = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
+        if (text.isNotBlank()) speakAssistant(text)
     }
 
     fun stopAssistantSpeech() = AssistantAudio.stopPlayback()
