@@ -3262,6 +3262,29 @@ async function handle(req, res) {
         });
       }
 
+      case "POST /assistant/filler": {
+        // Kort tenkelyd i hennes stemme, cachet hos Nimay.
+        let sound;
+        try {
+          sound = await assistantFetch("/api/filler", { method: "POST", timeoutMs: 30000 });
+        } catch (error) {
+          assistantState.lastError = error.message;
+          return json(res, 503, { error: `Assistenten svarte ikke: ${error.message}` });
+        }
+        if (!sound.ok) {
+          assistantState.lastError = `HTTP ${sound.status}`;
+          return json(res, 502, { error: `Tenkelyd feilet (HTTP ${sound.status})` });
+        }
+        const clip = Buffer.from(await sound.arrayBuffer());
+        assistantTouch();
+        return json(res, 200, {
+          ok: true,
+          audio: clip.toString("base64"),
+          bytes: clip.length,
+          filler: sound.headers.get("x-nimay-filler") || "",
+        });
+      }
+
       case "POST /assistant/say": {
         const body = await readBody(req, 4 * 1024 * 1024);
         const text = String(body.text || "").trim();
