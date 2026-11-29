@@ -1,10 +1,10 @@
-// Build helper: the machine's JDK 17 and Gradle 8.9 are not on PATH, so both
-// are pinned here instead of relying on the shell environment.
-//
-//   .\build.ps1 run                    - start the app from Gradle
-//   .\build.ps1 createDistributable    - portable app-image with an .exe
-//   .\build.ps1 packageExe             - jpackage .exe installer (needs WiX)
-//   .\build.ps1 packageMsi             - jpackage .msi installer (needs WiX)
+# Build helper: the machine's JDK 17 and Gradle 8.9 are not on PATH, so both
+# are pinned here instead of relying on the shell environment.
+#
+#   .\build.ps1 run                    - start the app from Gradle
+#   .\build.ps1 createDistributable    - portable app-image with an .exe
+#   .\build.ps1 packageExe             - jpackage .exe installer (needs WiX)
+#   .\build.ps1 packageMsi             - jpackage .msi installer (needs WiX)
 param(
     [Parameter(Position = 0)]
     [string]$Task = "run",
