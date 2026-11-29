@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.14.0";
+const VERSION = "2.14.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4875,7 +4875,7 @@ async function handle(req, res) {
         if (!query) return json(res, 200, { ok: true, results: [] });
         const results = [];
         try {
-          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(searchTerm) +
+          const resp = await fetch("https://huggingface.co/api/models?search=" + encodeURIComponent(query) +
             "&limit=12&sort=downloads&direction=-1", { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const data = await resp.json();
@@ -4892,16 +4892,17 @@ async function handle(req, res) {
           }
         } catch {}
         try {
-          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(searchTerm), { signal: AbortSignal.timeout(8000) });
+          const resp = await fetch("https://ollama.com/search?q=" + encodeURIComponent(query), { signal: AbortSignal.timeout(8000) });
           if (resp.ok) {
             const html = await resp.text();
-            const names = new Set();
-            for (const match of html.matchAll(/href="\/library\/([a-z0-9._-]+)"/gi)) names.add(match[1]);
-            for (const name of names) {
-              results.unshift({ name, source: "ollama", downloads: 0, gguf: true, installable: true });
+            const names = [];
+              if (!names.includes(match[1])) names.push(match[1]);
+            for (const name of names.slice(0, 12)) {
+              results.push({ name, source: "ollama", downloads: 0, gguf: true, installable: true });
             }
           }
         } catch {}
+        results.sort((a, b2) => Number(b2.installable) - Number(a.installable));
         return json(res, 200, { ok: true, results: results.slice(0, 20) });
       }      case "GET /api/models/installed": {
         const models = [];

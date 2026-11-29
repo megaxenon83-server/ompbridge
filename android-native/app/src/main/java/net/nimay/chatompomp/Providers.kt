@@ -70,6 +70,10 @@ fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
     var chat by remember { mutableStateOf(listOf<Pair<Boolean, String>>()) }
     var chatInput by remember { mutableStateOf("") }
     var chatBusy by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf(listOf<Pair<String, Boolean>>()) }
+    var searchBusy by remember { mutableStateOf(false) }
+    var searchStatus by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     Scaffold(
@@ -131,6 +135,74 @@ fun ProvidersScreen(vm: AppViewModel, onBack: () -> Unit) {
                                 }
                             },
                         ) { Text(t("Send", "Send")) }
+                    }
+                }
+            }
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(12.dp),
+                ) {
+                    Text(
+                        t("SØK ETTER MODELL", "SEARCH MODELS"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            placeholder = { Text(t("f.eks. qwen coder", "e.g. qwen coder")) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            enabled = !searchBusy && searchQuery.isNotBlank(),
+                            onClick = {
+                                searchBusy = true
+                                searchStatus = "Søker …"
+                                scope.launch {
+                                    runCatching {
+                                        val data = vm.bridge.get("/api/models/search", mapOf("q" to searchQuery))
+                                        val array = data.optJSONArray("results")
+                                        val list = mutableListOf<Pair<String, Boolean>>()
+                                        if (array != null) for (i in 0 until minOf(5, array.length())) {
+                                            val item = array.optJSONObject(i) ?: continue
+                                            list += item.optString("name") to item.optBoolean("installable")
+                                        }
+                                        searchResults = list
+                                        searchStatus = if (list.isEmpty()) "Ingen treff" else "${list.size} treff"
+                                    }.onFailure {
+                                        searchResults = emptyList()
+                                        searchStatus = it.message ?: "Søket feilet"
+                                    }
+                                    searchBusy = false
+                                }
+                            },
+                        ) { Text(t("Søk", "Search")) }
+                    }
+                    if (searchStatus.isNotBlank()) {
+                        Text(searchStatus, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    for ((name, installable) in searchResults) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                            Text(
+                                name,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                            )
+                            Text(
+                                if (installable) t("Last ned", "Download") else t("Server", "Server"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable {
+                                    if (installable) vm.pullModel(name)
+                                }.padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                 }
             }
