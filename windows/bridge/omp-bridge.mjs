@@ -505,6 +505,23 @@ async function ensureAssistantEngine() {
   return { started: false, health: await assistantHealth() };
 }
 
+/**
+ * Varmer fyllordene i bakgrunnen. Foerste gang et fyllord bes om, blir det
+ * generert (2-4 s); etterpaa ligger det cachet. Ved aa be om dem naar
+ * talemodus starter, slipper brukeren aa hoere at det foerste kommer sent.
+ */
+function warmFillers() {
+  (async () => {
+    for (let i = 0; i < 10; i += 1) {
+      try {
+        await assistantFetch("/api/filler", { method: "POST", timeoutMs: 30000 });
+      } catch {
+        return;
+      }
+    }
+  })().catch(() => {});
+}
+
 /** Laster assistentmodellen (4B) slik at forste svar ikke venter paa den. */
 async function ensureAssistantModel() {
   if (!ASSISTANT.model) return { model: null, loaded: null };
@@ -3378,6 +3395,7 @@ async function handle(req, res) {
           });
         }
         assistantTouch();
+        warmFillers();
         const names = released.map((item) => `${item.engine}:${item.model}`).join(", ") || "ingen";
         log("info", `Talemodus: lastet ut ${names}; talemotor ${engine.started ? "startet" : "var oppe"}; ` +
           `modell ${model.model || "-"} ${model.loaded ? "lastet" : "ikke lastet"}; VRAM ${beforeMb ?? "?"} -> ${afterMb ?? "?"} MiB`);
