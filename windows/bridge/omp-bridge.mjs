@@ -308,6 +308,9 @@ function readConfig() {
       url: String(cfg.assistant?.url || process.env.NIMAY_URL || "http://127.0.0.1:8088"),
       navn: String(cfg.assistant?.navn || process.env.NIMAY_NAVN || "eier"),
       pin: String(cfg.assistant?.pin || process.env.NIMAY_PIN || ""),
+      // Foretrukket: token fra paring (se `POST /assistant/pair`). Da trengs
+      // ingen PIN, og ingenting hemmelig staar i klartekst i config.json.
+      token: String(cfg.assistant?.token || process.env.NIMAY_TOKEN || ""),
       voice: String(cfg.assistant?.voice || (cfg.assistant && cfg.assistant.voice_id) || "kvinne_varm"),
       idleMinutes: Number(cfg.assistant?.idleMinutes || 2),
     },
@@ -339,10 +342,11 @@ const ASSISTANT = {
   url: String(CONFIG.assistant.url || "http://127.0.0.1:8088").replace(/\/+$/, ""),
   navn: String(CONFIG.assistant.navn || "eier"),
   pin: String(CONFIG.assistant.pin || ""),
+  token: String(CONFIG.assistant.token || ""),
   voice: String(CONFIG.assistant.voice || "kvinne_varm"),
   idleMinutes: Math.max(1, Number(CONFIG.assistant.idleMinutes) || 2),
 };
-const assistantState = { token: "", warmUntil: 0, lastUsed: 0, lastError: "" };
+const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "" };
 
 function assistantWarm() {
   return Date.now() < assistantState.warmUntil;
@@ -371,7 +375,11 @@ async function assistantHealth() {
 
 async function assistantToken(force = false) {
   if (!force && assistantState.token) return assistantState.token;
-  if (!ASSISTANT.pin) throw new Error("assistenten mangler PIN");
+  if (!ASSISTANT.pin) {
+    throw new Error(ASSISTANT.token
+      ? "tjenesten avviste token - par om igjen"
+      : "assistenten er ikke paret");
+  }
   const res = await fetch(ASSISTANT.url + "/api/login", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -411,6 +419,8 @@ async function assistantStatus() {
       host: assistantHost(),
       local: /(^|\/\/)(127\.0\.0\.1|localhost|\[::1\])(:|$)/.test(ASSISTANT.url),
       voice: ASSISTANT.voice,
+      // "token" er paret enhet, "pin" er innlogging, "none" betyr at ingenting er satt opp.
+      auth: ASSISTANT.token ? "token" : (ASSISTANT.pin ? "pin" : "none"),
       ...health,
     },
     warm,
@@ -418,6 +428,22 @@ async function assistantStatus() {
     idleMinutes: ASSISTANT.idleMinutes,
     lastError: assistantState.lastError,
   };
+}
+
+/** Lagrer et paret token i config.json slik at paring bare gjores én gang. */
+function saveAssistantToken(token) {
+  const file = path.join(HERE, "config.json");
+  let current = {};
+  try {
+    current = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+  } catch {
+    current = {};
+  }
+  current.assistant = { ...(current.assistant || {}), token };
+  fs.writeFileSync(file, JSON.stringify(current, null, 2), { mode: 0o600 });
+  ASSISTANT.token = token;
+  ASSISTANT.pin = "";
+  assistantState.token = token;
 }
 TRASH_ROOT = path.join(SESSIONS_ROOT, "_ompchat-trash");
 
@@ -3180,6 +3206,32 @@ async function handle(req, res) {
       // ---------------------------------------------------------- assistenten
       case "GET /assistant/status": {
         return json(res, 200, await assistantStatus());
+      }
+
+      case "POST /assistant/pair": {
+        // Paring med engangskode fra Nimay. Ingen PIN over nettverket, og
+        // tokenet lagres slik at dette bare gjores én gang per maskin.
+        const body = await readBody(req);
+        const code = String(body.code || "").trim().toUpperCase();
+        if (!code) return json(res, 400, { error: "Mangler paringskode" });
+        let claim;
+        try {
+          claim = await fetch(ASSISTANT.url + "/api/pair/claim", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ code, enhet: "omp-bridge" }),
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch (error) {
+          return json(res, 503, { error: `Fikk ikke kontakt med assistenten: ${error.message}` });
+        }
+        const data = await claim.json().catch(() => ({}));
+        if (!claim.ok || !data.token) {
+          return json(res, claim.status || 400, { error: data.detail || "Paring feilet" });
+        }
+        saveAssistantToken(String(data.token));
+        log("info", `Assistenten paret som ${data.navn || "enhet"}`);
+        return json(res, 200, { ok: true, navn: String(data.navn || ""), ...(await assistantStatus()) });
       }
 
       case "POST /assistant/start": {
