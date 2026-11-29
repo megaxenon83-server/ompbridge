@@ -27,6 +27,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
@@ -817,8 +819,18 @@ private fun EntryRow(entry: Entry) {
             }
             if (entry.text.isNotBlank()) MarkdownText(entry.text)
             if (entry.text.isNotBlank()) {
-                TextButton(onClick = { copyToClipboard(entry.text) }) {
-                    Text(t("Kopier", "Copy"), style = MaterialTheme.typography.labelSmall)
+                var copied by remember(entry.id) { mutableStateOf(false) }
+                LaunchedEffect(copied) { if (copied) { kotlinx.coroutines.delay(1500); copied = false } }
+                IconButton(
+                    onClick = { copyToClipboard(entry.text); copied = true },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = t("Kopier", "Copy"),
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
             if (entry.streaming) {

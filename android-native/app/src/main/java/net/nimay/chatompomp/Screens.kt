@@ -34,6 +34,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ContentCopy
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Delete
@@ -651,7 +653,11 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
     LaunchedEffect(vm.messages.size, tail?.text?.length, tail?.thinking?.length) {
         if (vm.messages.isNotEmpty()) {
             val count = listState.layoutInfo.totalItemsCount
-            if (count > 0) listState.scrollToItem(count - 1)
+            if (count > 0) {
+                val trailing = vm.turnCards.size + vm.projectChecks.size +
+                    (if (vm.noticeText.isNotBlank()) 1 else 0) + (if (vm.error.isNotBlank()) 1 else 0)
+                listState.scrollToItem((count - 1 - trailing).coerceAtLeast(0))
+            }
         }
     }
     LazyColumn(
@@ -782,8 +788,21 @@ private fun EntryRow(entry: Entry) {
             }
             MarkdownText(entry.text)
             if (entry.text.isNotBlank()) {
-                TextButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(entry.text)) }) {
-                    Text("Kopier")
+                var copied by remember(entry.id) { mutableStateOf(false) }
+                LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
+                IconButton(
+                    onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(entry.text))
+                        copied = true
+                    },
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = t("Kopier", "Copy"),
+                        tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
             if (entry.streaming) {
@@ -874,7 +893,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
             ) {
                 val meterColor = when {
                     fraction >= 0.85f -> MaterialTheme.colorScheme.error
-                    fraction >= 0.60f -> Color(0xFFE0A800)
+                    fraction >= 0.60f -> LocalThemeSpec.current.warn
                     else -> MaterialTheme.colorScheme.primary
                 }
                 Box(
@@ -896,25 +915,37 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
             }
         }
         val metrics = vm.metricsLabel()
-        if (vm.modelSwitchText.isNotBlank() || vm.stream.active || metrics.isNotBlank()) {
+        val switching = vm.modelSwitchPercent in 0..99
+        val working = vm.busy || switching
+        val statusText = vm.modelSwitchText.ifBlank {
+            if (vm.busy) metrics.ifBlank { vm.stream.phase.ifBlank { "OMP arbeider" } } else metrics
+        }
+        if (statusText.isNotBlank()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                if (working) {
+                    CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    vm.modelSwitchText.ifBlank { metrics.ifBlank { vm.stream.phase.ifBlank { "OMP arbeider" } } },
+                    statusText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (vm.modelSwitchText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (working) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                 )
-                if (vm.modelSwitchText.isBlank() && metrics.isBlank() && vm.stream.tokensPerSecond > 0) {
+                if (!working && vm.stream.tokensPerSecond > 0) {
                     Spacer(Modifier.width(8.dp))
-                    Text("${vm.stream.tokensPerSecond.toInt()} tok/s", style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${vm.stream.tokensPerSecond.toInt()} tok/s", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        LaunchedEffect(vm.modelSwitchText) {
+            val ready = vm.modelSwitchText.startsWith("Modell klar") || vm.modelSwitchText.startsWith("Skyen er klar")
+            if (ready) { delay(2500); vm.clearModelSwitchText() }
         }
         Surface(
             shape = RoundedCornerShape(26.dp),
@@ -923,6 +954,26 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                val modelLabel = vm.activeModelName.substringAfterLast('/').ifBlank { t("Velg modell", "Choose model") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { picker.launch("image/*") }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = "Legg ved", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.weight(1f, fill = false).clickable { vm.loadModels(); showModels = true },
+                    ) {
+                        Text(
+                            modelLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                }
                 BasicTextField(
                     value = vm.draft,
                     onValueChange = { vm.updateDraft(it) },
@@ -936,38 +987,13 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                         inner()
                     },
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { picker.launch("image/*") }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Filled.Add, contentDescription = "Legg ved", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val modelLabel = vm.activeModelName.substringAfterLast('/').ifBlank { "Velg modell" }
-                    Surface(
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.weight(1f, fill = false).clickable { vm.loadModels(); showModels = true },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                modelLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            Text(
-                                " · " + chatModeLabel(vm.chatMode),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    ModeChip("Chat", vm.chatMode == "chat") { vm.chooseChatMode("chat") }
                     Spacer(Modifier.width(4.dp))
+                    ModeChip("Plan", vm.chatMode == "plan") { vm.chooseChatMode("plan") }
+                    Spacer(Modifier.width(4.dp))
+                    ModeChip("Bygg", vm.chatMode == "build") { vm.chooseChatMode("build") }
                     Spacer(Modifier.weight(1f))
                     Box(
                         modifier = Modifier
@@ -989,7 +1015,6 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                             modifier = Modifier.size(20.dp),
                         )
                     }
-                }
                 }
             }
         }
@@ -1893,14 +1918,14 @@ private fun DiffScreen(title: String, text: String, onClose: () -> Unit) {
                     val isAdd = line.startsWith("+") && !line.startsWith("+++")
                     val isDel = line.startsWith("-") && !line.startsWith("---")
                     val foreground = when {
-                        isAdd -> Color(0xFF66BB6A)
-                        isDel -> Color(0xFFEF5350)
+                        isAdd -> LocalThemeSpec.current.add
+                        isDel -> LocalThemeSpec.current.del
                         line.startsWith("@@") -> MaterialTheme.colorScheme.onSurfaceVariant
                         else -> MaterialTheme.colorScheme.onSurface
                     }
                     val background = when {
-                        isAdd -> Color(0x2234A853)
-                        isDel -> Color(0x22D64545)
+                        isAdd -> LocalThemeSpec.current.add.copy(alpha = 0.14f)
+                        isDel -> LocalThemeSpec.current.del.copy(alpha = 0.14f)
                         else -> Color.Transparent
                     }
                     Text(
@@ -2084,5 +2109,21 @@ private fun DrawerNavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
         Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            label,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+        )
     }
 }

@@ -879,6 +879,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val optimistic = Entry(id = "local-" + System.currentTimeMillis() + "-" + (localSeq++), role = "user", text = text, timestamp = System.currentTimeMillis())
         messages = messages + optimistic
         modelSwitchText = ""
+        turnCards = emptyList()
+        projectChecks = emptyList()
+        noticeText = ""
         modelMetrics = null
         draft = ""
         if (activeFile.isNotBlank()) bridge.saveDraft(activeFile, "")
@@ -963,6 +966,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             modelMetrics = null
             stream = StreamState(active = false)
         }
+    }
+
+    fun clearModelSwitchText() {
+        if (modelSwitchPercent !in 0..99) modelSwitchText = ""
     }
 
     fun dismissError() { error = "" }

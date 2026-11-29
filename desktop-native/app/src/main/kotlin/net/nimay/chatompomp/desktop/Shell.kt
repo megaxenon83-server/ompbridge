@@ -965,7 +965,7 @@ private fun DiffBlock(text: String, theme: ThemeSpec) {
 @Composable
 private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
     val theme = vm.theme
-    val working = vm.busy || vm.modelSwitchText.isNotBlank()
+    val working = vm.busy || vm.modelSwitchPercent in 0..99
     var composerFocused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = Ui.ContentMax).fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)) {
@@ -1001,6 +1001,13 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     IconButton(onClick = { vm.clearError() }, modifier = Modifier.size(22.dp)) {
                         Icon(Icons.Filled.Close, contentDescription = null, tint = Color(0xFFE5534B), modifier = Modifier.size(14.dp))
                     }
+                }
+            }
+            androidx.compose.runtime.LaunchedEffect(vm.modelSwitchText) {
+                val ready = vm.modelSwitchText.startsWith("Modell klar") || vm.modelSwitchText.startsWith("Skyen er klar")
+                if (ready) {
+                    kotlinx.coroutines.delay(2500)
+                    vm.clearModelSwitchText()
                 }
             }
             if (vm.modelSwitchText.isNotBlank()) {

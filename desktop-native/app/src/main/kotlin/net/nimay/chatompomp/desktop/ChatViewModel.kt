@@ -254,6 +254,10 @@ class ChatViewModel {
         }
     }
 
+    fun clearModelSwitchText() {
+        if (modelSwitchPercent !in 0..99) modelSwitchText = ""
+    }
+
     fun clearError() { error = "" }
 
     fun retry() {
