@@ -1,3 +1,7 @@
+## Bridge 2.16.1 / Desktop 0.10.0 / Android 1.1.1 — feilvarsler ryddes ved navigasjon
+
+- Android: feil fra en verktøyskjerm (for eksempel Git) henger ikke lenger igjen på chat-skjermen;
+  varselet ryddes når man forlater skjermen.
 ## Bridge 2.16.0 / Desktop 0.10.0 / Android 1.1.0 — ekte temaer og roligere chat
 
 - **Temaer er samplet fra de ekte produktene**, ikke gjettet: ChatGPT (chatgpt.com),

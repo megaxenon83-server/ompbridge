@@ -219,6 +219,7 @@ fun MainApp(vm: AppViewModel) {
     var showAddPc by remember { mutableStateOf(false) }
     var screen by remember { mutableStateOf("chat") }
     LaunchedEffect(Unit) { vm.refresh() }
+    LaunchedEffect(screen) { if (screen != "chat") vm.dismissError() }
     vm.approval?.let { ApprovalDialog(vm, it) }
     // Rutiner (fase 16a): overlegget ligger over alle skjermer, også verktøyene.
     vm.routineRun?.let { RoutineRunOverlay(vm, it) }
