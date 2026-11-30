@@ -323,6 +323,30 @@ class ChatViewModel {
         }.onFailure { error = it.message ?: "Kunne ikke hente samtaler." }
     }
 
+    /** Henter meldingene paa nytt - brukes naar stroemmen har gaatt glipp av svaret. */
+    private suspend fun reloadMessages(file: String) {
+        runCatching {
+            val data = bridge.get("/api/session/messages", mapOf("file" to file))
+            val array = data.optJSONArray("messages")
+            messages = if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                Entry(
+                    id = item.optString("id"),
+                    role = item.optString("role"),
+                    text = item.optString("text"),
+                    thinking = item.optString("thinking"),
+                    toolName = item.optString("toolName"),
+                    command = item.optString("command"),
+                    isError = item.optBoolean("isError"),
+                    timestamp = item.optLong("timestamp"),
+                )
+            }.filter { it.text.isNotBlank() || it.thinking.isNotBlank() || it.toolName.isNotBlank() }
+            data.optJSONObject("model")?.let { model ->
+                model.optString("name").takeIf { it.isNotBlank() }?.let { activeModelName = it }
+            }
+        }
+    }
+
     fun loadProjects() {
         if (!connected) return
         scope.launch {
@@ -759,6 +783,28 @@ class ChatViewModel {
             }
             busy = false
             stream = StreamState(active = false)
+        }
+        scope.launch {
+            // Vakt: hvis stroemmen tier (f.eks. naar OMP-runtimen restartes av
+            // utlastingen), henter vi svaret fra oekten i stedet for aa bli
+            // staaende i «Tenker».
+            val file = activeFile
+            var elapsed = 0
+            while (elapsed < 150_000) {
+                delay(1500)
+                elapsed += 1500
+                if (file != activeFile) return@launch
+                if (!busy && !stream.active) {
+                    if (elapsed >= 3000) reloadMessages(file)
+                    return@launch
+                }
+            }
+            if (file == activeFile) {
+                busy = false
+                stream = StreamState()
+                error = "OMP svarte ikke i tide."
+                reloadMessages(file)
+            }
         }
     }
 
@@ -1601,6 +1647,38 @@ class ChatViewModel {
         it.id.equals(voiceModel, true) || it.name.contains(voiceModel, true)
     }
 
+    /** Gjoer talemodellen klar for OMP for vi sender noe. Uten dette ble turen staaende. */
+    private suspend fun ensureVoiceModelReady() {
+        if (models.isEmpty()) {
+            runCatching {
+                val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
+                val array = data.optJSONArray("models") ?: JSONArray()
+                models = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelInfo::from) }
+            }
+        }
+        if (voiceModel.isBlank() || voiceTarget() == null) {
+            defaultVoiceModel()?.let { voiceModel = it.id }
+        }
+        val target = voiceTarget() ?: return
+        if (activeModelName == target.name) {
+            assistantModelReady = true
+            return
+        }
+        phase(AssistantPhase.Starting, "Gjør klar ${target.name} …")
+        chooseModel(target)
+        var waited = 0
+        while (waited < 150) {
+            delay(200)
+            waited += 1
+            if (waited % 5 == 0) refresh()
+            if (activeModelName == target.name) break
+        }
+        assistantModelReady = activeModelName == target.name
+        if (!assistantModelReady) {
+            assistantNotice = "Fikk ikke gjort klar ${target.name} (står som «${activeModelName.ifBlank { "ingen" }}»)."
+        }
+    }
+
     /** Bytter samtalen til talemodellen, og sier fra hvis det ikke gikk. */
     /** Som switchVoiceModelNow, men venter til hun er ferdig og henter listen om den mangler. */
     fun switchVoiceModelSafely() {
@@ -1708,6 +1786,7 @@ class ChatViewModel {
                 }
             }.getOrElse { emptyList() }
             checkVoiceModel()
+            ensureVoiceModelReady()
             if (!reachable) {
                 assistantNotice = "Assistenten svarer ikke."
                 phase(AssistantPhase.Idle)

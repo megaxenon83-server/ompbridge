@@ -955,6 +955,52 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             }
             sending = false
+            // Vakt: hvis stroemmen tier (f.eks. naar OMP-runtimen restartes av
+            // utlastingen), henter vi svaret fra oekten i stedet for aa bli
+            // staaende i «Tenker».
+            viewModelScope.launch {
+                val file = activeFile
+                var elapsed = 0
+                while (elapsed < 150_000) {
+                    delay(1500)
+                    elapsed += 1500
+                    if (file != activeFile) return@launch
+                    if (!busy && !stream.active) {
+                        if (elapsed >= 3000) reloadMessages(file)
+                        return@launch
+                    }
+                }
+                if (file == activeFile) {
+                    busy = false
+                    stream = StreamState()
+                    error = tr("OMP svarte ikke i tide.", "OMP did not answer in time.")
+                    reloadMessages(file)
+                }
+            }
+    }
+
+    /** Henter meldingene paa nytt - brukes naar stroemmen har gaatt glipp av svaret. */
+    private suspend fun reloadMessages(file: String) {
+        runCatching {
+            val data = bridge.get("/api/session/messages", mapOf("file" to file))
+            val array = data.optJSONArray("messages")
+            messages = if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                Entry(
+                    id = item.optString("id"),
+                    role = item.optString("role"),
+                    text = item.optString("text"),
+                    thinking = item.optString("thinking"),
+                    toolName = item.optString("toolName"),
+                    command = item.optString("command"),
+                    isError = item.optBoolean("isError"),
+                    timestamp = item.optLong("timestamp"),
+                )
+            }.filter { it.text.isNotBlank() || it.thinking.isNotBlank() || it.toolName.isNotBlank() }
+            data.optJSONObject("model")?.let { model ->
+                model.optString("name").takeIf { it.isNotBlank() }?.let { activeModelName = it }
+            }
+        }
     }
 
     fun stop() {

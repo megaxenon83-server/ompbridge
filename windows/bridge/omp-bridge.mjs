@@ -350,6 +350,7 @@ const ASSISTANT = {
   voice: String(CONFIG.assistant.voice || "kvinne_varm"),
   idleMinutes: Math.max(1, Number(CONFIG.assistant.idleMinutes) || 2),
   model: String(CONFIG.assistant.model || ""),
+  numCtx: Math.max(16384, Number(CONFIG.assistant.numCtx) || 32768),
   startCommand: String(CONFIG.assistant.startCommand || ""),
 };
 const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [], wasRunning: [] };
@@ -609,6 +610,10 @@ function warmFillers() {
 /** Laster assistentmodellen (4B) slik at forste svar ikke venter paa den. */
 async function ensureAssistantModel() {
   if (!ASSISTANT.model) return { model: null, loaded: null };
+  // OMPs systemprompt alene er rundt 8 200 tokens. En kontekst paa 8k gir da
+  // tomt svar og en app som staar i «Tenker». 32k gir plass til prompten pluss
+  // en lang samtale, og passer fortsatt sammen med talemotoren i VRAM.
+  const numCtx = Math.max(16384, Number(ASSISTANT.numCtx) || 32768);
   try {
     await fetch("http://127.0.0.1:11434/api/generate", {
       method: "POST",
@@ -617,9 +622,7 @@ async function ensureAssistantModel() {
         model: ASSISTANT.model,
         prompt: "",
         keep_alive: "10m",
-        // Uten dette arver modellen 65k kontekst (7,2 GB). I talemodus holder
-        // 8k i lange stroek, og da passer stemme + modell med god margin.
-        options: { num_ctx: 8192 },
+        options: { num_ctx: numCtx },
       }),
       signal: AbortSignal.timeout(120000),
     });
