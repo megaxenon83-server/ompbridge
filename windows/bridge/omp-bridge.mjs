@@ -391,6 +391,15 @@ async function unloadAssistantModel() {
  */
 async function endAssistantIdle() {
   if (!assistantState.warmUntil || Date.now() < assistantState.warmUntil) return;
+  // En paagaaende runde skal aldri avbrytes av at vinduet utloep: da lastet vi
+  // ut modellen midt i svaret, og svaret tok 88 sekunder i stedet for 2.
+  for (const runtime of runtimes.values()) {
+    if (sessionActivity(runtime)) {
+      assistantTouch();
+      log("debug", "Talemodus holdes varm: en runde paagaar");
+      return;
+    }
+  }
   assistantState.warmUntil = 0;
   if (assistantIdleTimer) {
     clearInterval(assistantIdleTimer);
@@ -720,13 +729,45 @@ async function releaseAllVram() {
   return released;
 }
 
-/** Starter talemotoren hvis den ikke svarer, og venter til den er oppe. */
+/** Stopper talemotorer som ikke er den som lytter paa porten. */
+function killStaleVoiceEngines() {
+  try {
+    const keep = pidOnPort(ASSISTANT.url);
+    const out = execFileSync("powershell", ["-NoProfile", "-Command",
+      "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | " +
+      "Where-Object { $_.CommandLine -like '*nimay.voice_server*' } | " +
+      "ForEach-Object { $_.ProcessId }",
+    ], { timeout: 20000, windowsHide: true }).toString();
+    const pids = out.split(/\s+/).map((v) => Number(v))
+      .filter((v) => Number.isFinite(v) && v > 4 && v !== keep);
+    if (!pids.length) return 0;
+    for (const pid of pids) {
+      try { process.kill(pid); } catch { /* allerede borte */ }
+    }
+    log("info", `Stoppet ${pids.length} ekstra talemotor(er); beholder ${keep ?? "ingen"}`);
+    return pids.length;
+  } catch {
+    return 0;
+  }
+}
+
+/** En start om gangen - ellers starter hvert kall sin egen motor. */
+let engineStarting = null;
+
 async function ensureAssistantEngine() {
-  // Forste helsesjekk taalmodig: talemotoren bruker minutter paa aa laste
-  // stemmemodellen forste gang, og svarer ikke mens den holder paa.
+  // Flere samtidige kall (start, transkribering, opplesing) skal vente paa
+  // samme start. Uten dette startet hvert kall sin egen motor mens den forrige
+  // fortsatt lastet - det ga seks prosesser og 13 GB brukt.
+  if (engineStarting) return engineStarting;
+  engineStarting = (async () => {
+    // Forste helsesjekk taalmodig: talemotoren bruker minutter paa aa laste
+    // stemmemodellen forste gang, og svarer ikke mens den holder paa.
   const health = await assistantHealth(20000);
   if (health.reachable) return { started: false, health };
   if (!ASSISTANT.startCommand) return { started: false, health };
+  // Rydd bort motorer som ble staaende fra et tidligere startforsok.
+  killStaleVoiceEngines();
+  await new Promise((done) => setTimeout(done, 500));
   try {
     const child = spawn(ASSISTANT.startCommand, {
       shell: true,
@@ -747,6 +788,8 @@ async function ensureAssistantEngine() {
     if (next.reachable) return { started: true, health: next };
   }
   return { started: false, health: await assistantHealth(20000) };
+  })().finally(() => { engineStarting = null; });
+  return engineStarting;
 }
 
 /**

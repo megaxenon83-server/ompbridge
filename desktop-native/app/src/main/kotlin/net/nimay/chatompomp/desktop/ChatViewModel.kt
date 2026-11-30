@@ -1961,30 +1961,89 @@ class ChatViewModel {
     }
 
     /** Leser en tekst hoyt i hennes stemme. Stopper eventuell avspilling foerst. */
+    private var lastSpokenText = ""
+    private var lastSpokenAt = 0L
+
+    /** Tale skal vaere kort: lange svar tar 40 sekunder aa generere. */
+    private fun spokenPart(text: String, maks: Int = 100): String {
+        if (text.length <= maks) return text
+        val kut = text.take(maks)
+        val slutt = listOf(kut.lastIndexOf(". "), kut.lastIndexOf("! "), kut.lastIndexOf("? "))
+            .maxOrNull() ?: -1
+        return if (slutt > 120) kut.take(slutt + 1) else kut
+    }
+
     fun speakAssistant(text: String) {
         val clean = text.trim()
         if (clean.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (clean == lastSpokenText && now - lastSpokenAt < 15_000) return
+        lastSpokenText = clean
+        lastSpokenAt = now
         // Aldri les opp brukerens egen tekst - da hoeres det ut som ekko.
         val lastUser = messages.lastOrNull { it.role == "user" }?.text?.trim()
         if (lastUser != null && clean == lastUser) return
         voiceTrace("les opp: ${clean.length} tegn")
         scope.launch {
+            // Stroemmende opplesing: foerste setning hoeres mens resten lages.
             phase(AssistantPhase.Thinking, "Lager lyd …")
-            runCatching {
-                val spoken = bridge.post("/assistant/say", JSONObject().apply { put("text", clean.take(4000)) })
-                val b64 = spoken.optString("audio")
-                if (b64.isBlank()) throw IllegalStateException("Fikk ingen lyd fra assistenten.")
-                phase(AssistantPhase.Speaking, "Leser opp – snakk hvis du vil avbryte")
-                AssistantAudio.play(java.util.Base64.getDecoder().decode(b64)) {
-                    // Tilbake til lytting naar hun er ferdig, saa samtalen gaar videre.
-                    if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
+            val biter = speechChunks(spokenPart(clean), 160)
+            val kanal = kotlinx.coroutines.channels.Channel<ByteArray>(2)
+            val produsent = launch {
+                try {
+                    var forste = true
+                    for (bit in biter) {
+                        val spoken = runCatching {
+                            bridge.post("/assistant/say", JSONObject().apply { put("text", bit) })
+                        }.getOrNull() ?: break
+                        val b64 = spoken.optString("audio")
+                        if (b64.isBlank()) break
+                        if (forste) {
+                            phase(AssistantPhase.Speaking, "Leser opp – snakk hvis du vil avbryte")
+                            forste = false
+                        }
+                        kanal.send(java.util.Base64.getDecoder().decode(b64))
+                    }
+                } finally {
+                    kanal.close()
                 }
-                watchForBargeIn()
-            }.onFailure {
-                assistantNotice = it.message ?: "Kunne ikke lese opp."
+            }
+            watchForBargeIn()
+            try {
+                for (wav in kanal) playAndWait(wav)
+            } catch (_: Exception) {
+                // avbrutt av brukeren
+            } finally {
+                produsent.cancel()
                 if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
             }
         }
+    }
+
+    /** Spiller av og venter til lyden er ferdig. */
+    private suspend fun playAndWait(wav: ByteArray) =
+        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { cont ->
+            AssistantAudio.play(wav) {
+                if (cont.isActive) cont.resumeWith(Result.success(kotlin.Unit))
+            }
+        }
+
+    /** Deler svaret i setningsbiter som kan leses fortlopende. */
+    private fun speechChunks(text: String, maks: Int): List<String> {
+        val renset = text.replace(Regex("\\s+"), " ").trim()
+        if (renset.isEmpty()) return emptyList()
+        val biter = ArrayList<String>()
+        var naa = StringBuilder()
+        for (del in renset.split(Regex("(?<=[.!?])\\s+"))) {
+            if (naa.isNotEmpty() && naa.length + del.length + 1 > maks) {
+                biter.add(naa.toString())
+                naa = StringBuilder()
+            }
+            if (naa.isNotEmpty()) naa.append(' ')
+            naa.append(del)
+        }
+        if (naa.isNotEmpty()) biter.add(naa.toString())
+        return biter
     }
 
     /** Leser det siste svaret hoeyt, men bare naar talemodus er aktiv. */
