@@ -2377,11 +2377,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun phase(next: AssistantPhase, text: String = "") {
         assistantPhase = next
         assistantStep = text
+        // Overlegget skal bare ligge over appen naar en talesamtale faktisk
+        // paagaar - ikke naar en vanlig chatmelding setter fasen til «Tenker».
+        if (next == AssistantPhase.Listening || next == AssistantPhase.Speaking) assistantOverlay = true
+        if (next == AssistantPhase.Idle) assistantOverlay = false
     }
+
+    /** True naar en talesamtale faktisk er i gang (ikke bare vinduet). */
+    var assistantOverlay by mutableStateOf(false)
+        private set
 
     fun clearAssistantNotice() { assistantNotice = "" }
 
-    private fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil
+    private fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil && assistantOverlay
 
     /** Ett trykk: hun lytter. Hun sender selv naar du blir stille, og lytter igjen. */
     fun toggleAssistantMic() {
@@ -2409,6 +2417,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
+            // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
+            viewModelScope.launch {
+                delay(60_000)
+                if (assistantPhase == AssistantPhase.Starting) {
+                    assistantNotice = tr("Tale startet ikke. Prøv igjen.", "Voice did not start. Try again.")
+                    phase(AssistantPhase.Idle)
+                }
+            }
             // Tale skal virke uten at du først har åpnet en samtale.
             if (activeFile.isBlank()) {
                 val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }

@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 if (vm.pairing == null) PairingScreen(vm) else {
                     androidx.compose.foundation.layout.Box {
                         MainApp(vm)
-                        if (vm.assistantPhase != AssistantPhase.Idle) VoiceOverlay(vm)
+                        if (vm.assistantOverlay) VoiceOverlay(vm)
                     }
                 }
                 }

@@ -207,7 +207,7 @@ fun CodexShell(
         if (palette) {
             CommandOverlay(vm, onDismiss = { state.closePalette() }, onGo = { state.go(it) })
         }
-        if (vm.assistantPhase != AssistantPhase.Idle) {
+        if (vm.assistantOverlay) {
             VoiceOverlay(vm)
         }
     }

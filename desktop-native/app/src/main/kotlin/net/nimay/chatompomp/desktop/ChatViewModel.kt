@@ -1487,6 +1487,10 @@ class ChatViewModel {
     private fun phase(next: AssistantPhase, step: String = "") {
         assistantPhase = next
         assistantStep = step
+        // Overlegget skal bare ligge over appen naar en talesamtale faktisk
+        // paagaar - ikke naar en vanlig chatmelding setter fasen til «Tenker».
+        if (next == AssistantPhase.Listening || next == AssistantPhase.Speaking) assistantOverlay = true
+        if (next == AssistantPhase.Idle) assistantOverlay = false
     }
 
     private val assistantMic = AssistantAudio.Mic()
@@ -1497,7 +1501,11 @@ class ChatViewModel {
     private var fillerJob: Job? = null
     private var bargeJob: Job? = null
 
-    fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil
+    /** True naar en talesamtale faktisk er i gang (ikke bare vinduet). */
+    var assistantOverlay by mutableStateOf(false)
+        private set
+
+    fun isVoiceMode(): Boolean = System.currentTimeMillis() < voiceUntil && assistantOverlay
 
     fun clearAssistantNotice() { assistantNotice = "" }
 
@@ -1750,6 +1758,14 @@ class ChatViewModel {
         scope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
+            // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
+            scope.launch {
+                delay(60_000)
+                if (assistantPhase == AssistantPhase.Starting) {
+                    assistantNotice = "Tale startet ikke. Prøv igjen."
+                    phase(AssistantPhase.Idle)
+                }
+            }
             // Tale skal virke uten at du først har åpnet en samtale.
             if (activeFile.isBlank()) {
                 val cwd = sessions.firstOrNull()?.cwd.orEmpty()
