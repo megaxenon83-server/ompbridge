@@ -2327,6 +2327,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.optString("id").equals(voiceModel, true) || it.optString("name").contains(voiceModel, true)
     }
 
+    /** Gjoer talemodellen klar for OMP for vi sender noe. Uten dette ble turen staaende. */
+    private suspend fun ensureVoiceModelReady() {
+        if (models.isEmpty()) {
+            runCatching {
+                val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                val data = bridge.get("/api/models", mapOf("cwd" to cwd))
+                val array = data.optJSONArray("models")
+                models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }
+        }
+        if (voiceModel.isBlank() || voiceTarget() == null) {
+            defaultVoiceModel()?.let { voiceModel = it.optString("id").ifBlank { it.optString("name") } }
+        }
+        val target = voiceTarget() ?: return
+        val name = target.optString("name")
+        if (activeModelName == name) {
+            assistantModelReady = true
+            return
+        }
+        phase(AssistantPhase.Starting, tr("Gjør klar $name …", "Preparing $name …"))
+        chooseModel(target.optString("provider"), target.optString("id"), name)
+        var waited = 0
+        while (waited < 150) {
+            delay(200)
+            waited += 1
+            if (waited % 5 == 0) runCatching { refresh() }
+            if (activeModelName == name) break
+        }
+        assistantModelReady = activeModelName == name
+        voiceTrace("modell: klar=$assistantModelReady aktiv=$activeModelName valgt=$voiceModel")
+        if (!assistantModelReady) {
+            assistantNotice = tr(
+                "Fikk ikke gjort klar $name (står som «${activeModelName.ifBlank { "ingen" }}»).",
+                "Could not prepare $name (currently «${activeModelName.ifBlank { "none" }}»).",
+            )
+        }
+    }
+
     /** Sjekker hvilken modell som faktisk svarer. Bytter ikke av seg selv. */
     private suspend fun checkVoiceModel() {
         if (models.isEmpty()) {
@@ -2382,10 +2420,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun phase(next: AssistantPhase, text: String = "") {
         assistantPhase = next
         assistantStep = text
-        // Overlegget skal bare ligge over appen naar en talesamtale faktisk
-        // paagaar - ikke naar en vanlig chatmelding setter fasen til «Tenker».
-        if (next == AssistantPhase.Listening || next == AssistantPhase.Speaking) assistantOverlay = true
-        if (next == AssistantPhase.Idle) assistantOverlay = false
+        // Overlegget styres av assistantOverlay, ikke av fasen. En vanlig
+        // chatmelding setter fasen til «Tenker» og skal ikke dekke appen.
     }
 
     /** True naar en talesamtale faktisk er i gang (ikke bare vinduet). */
@@ -2410,6 +2446,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopAssistantConversation() {
+        assistantOverlay = false
         assistantListening = false
         listenJob?.cancel(); listenJob = null
         partialJob?.cancel(); partialJob = null
@@ -2440,7 +2477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
             viewModelScope.launch {
                 delay(180_000)
-                if (assistantPhase == AssistantPhase.Starting) {
+                if (assistantPhase == AssistantPhase.Starting && !assistantOverlay) {
                     assistantNotice = tr("Tale startet ikke. Prøv igjen.", "Voice did not start. Try again.")
                     phase(AssistantPhase.Idle)
                 }
@@ -2484,6 +2521,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.getOrElse { emptyList() }
             checkVoiceModel()
+            ensureVoiceModelReady()
             if (!reachable) {
                 assistantNotice = tr("Assistenten svarer ikke.", "The assistant is not responding.")
                 phase(AssistantPhase.Idle)
@@ -2491,15 +2529,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (!assistantMic.start()) {
                 assistantNotice = tr("Fant ingen mikrofon.", "No microphone found.")
-                phase(AssistantPhase.Idle)
+                stopAssistantConversation()
                 return@launch
             }
+            assistantOverlay = true
             assistantListening = true
             voiceTrace("mic: lytter")
             voiceUntil = System.currentTimeMillis() + 120_000
             phase(AssistantPhase.Listening, tr("Lytter – bare snakk", "Listening – just speak"))
             listenJob = viewModelScope.launch { listenLoop() }
         }
+    }
+
+    /**
+     * Starter mikrofonen paa nytt i samme talesamtale, uten aa laste motor og
+     * modell paa nytt. Brukes etter hvert svar.
+     */
+    private fun beginListening() {
+        if (assistantListening || !assistantOverlay) return
+        if (!assistantMic.start()) {
+            assistantNotice = tr("Mistet mikrofonen.", "Lost the microphone.")
+            stopAssistantConversation()
+            return
+        }
+        assistantListening = true
+        assistantLevel = 0f
+        voiceUntil = System.currentTimeMillis() + 120_000
+        phase(AssistantPhase.Listening, tr("Lytter – bare snakk", "Listening – just speak"))
+        listenJob = viewModelScope.launch { listenLoop() }
     }
 
     private suspend fun listenLoop() {
@@ -2560,7 +2617,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val wav = assistantMic.stop()
         assistantLevel = 0f
         if (wav.size < 4000) {
-            phase(AssistantPhase.Idle)
+            assistantNotice = tr("Hørte ikke noe – prøv igjen.", "I did not hear anything – try again.")
+            if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
             return
         }
         viewModelScope.launch {
@@ -2574,12 +2632,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull().orEmpty()
             if (text.isBlank()) {
                 assistantNotice = tr("Hørte ikke noe – prøv igjen.", "I did not hear anything – try again.")
-                phase(AssistantPhase.Idle)
+                if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 return@launch
             }
             updateDraft(text)
-            phase(AssistantPhase.Idle)
-            if (send) send(text)
+            if (send) send(text) else phase(AssistantPhase.Idle)
         }
     }
 
@@ -2597,13 +2654,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (b64.isBlank()) throw IllegalStateException(tr("Fikk ingen lyd.", "No audio."))
                 phase(AssistantPhase.Speaking, tr("Leser opp – snakk hvis du vil avbryte", "Speaking – talk to interrupt"))
                 AssistantAudio.play(Base64.decode(b64, Base64.DEFAULT)) {
-                    if (assistantPhase == AssistantPhase.Speaking) phase(AssistantPhase.Idle)
-                    if (isVoiceMode() && !assistantListening) startListening()
+                    if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 }
                 watchForBargeIn()
             }.onFailure {
                 assistantNotice = it.message ?: tr("Kunne ikke lese opp.", "Could not speak.")
-                phase(AssistantPhase.Idle)
+                if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
             }
         }
     }
@@ -2639,12 +2695,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun speakLastAnswer() {
-        if (!isVoiceMode()) {
-            phase(AssistantPhase.Idle)
-            return
-        }
+        if (!assistantOverlay) return
         val text = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
-        if (text.isNotBlank()) speakAssistant(text)
+        if (text.isNotBlank()) speakAssistant(text) else beginListening()
     }
 
     fun stopAssistantSpeech() {

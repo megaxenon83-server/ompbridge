@@ -80,7 +80,7 @@ async function getResources() {
   const usedMem = totalMem - freeMem;
   const ramPercent = Math.round((usedMem / totalMem) * 100);
 
-  // GPU (via PowerShell performance counters â€” works for all vendors on Windows 10+)
+  // GPU (via PowerShell performance counters — works for all vendors on Windows 10+)
   let gpuPercent = 0;
   let gpuName = "";
   let gpuMemoryTotal = 0;
@@ -487,6 +487,39 @@ async function gpuUsedMb() {
 }
 
 /**
+ * Rask VRAM-avlesning. getResources() kjorer PowerShell synkront og bruker
+ * 2-3 sekunder, saa den kan ikke brukes i en poll-lokke. nvidia-smi svarer
+ * paa rundt 60 ms, og vi cacher i et halvt sekund.
+ */
+let gpuFastCache = { at: 0, mb: null };
+function gpuUsedMbFast() {
+  const now = Date.now();
+  if (now - gpuFastCache.at < 500) return gpuFastCache.mb;
+  try {
+    const out = execFileSync(
+      "nvidia-smi",
+      ["--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+      { timeout: 3000, windowsHide: true },
+    );
+    const value = parseInt(String(out).trim().split(/\r?\n/)[0], 10);
+    if (Number.isFinite(value)) {
+      gpuFastCache = { at: now, mb: value };
+      return value;
+    }
+  } catch {
+    // ikke NVIDIA, eller nvidia-smi mangler
+  }
+  gpuFastCache = { at: now, mb: null };
+  return null;
+}
+
+/** Rask naar den kan, grundig naar den maa. */
+async function gpuUsedMbAny() {
+  const fast = gpuUsedMbFast();
+  return fast != null ? fast : await gpuUsedMb();
+}
+
+/**
  * Fast regel: naar taleknappen trykkes skal alt som ligger i VRAM ut med en gang,
  * slik at talemotoren og assistentmodellen faar plassen. Vi bruker hver servers
  * egen utlastingsmekanisme (unloadManagedModel), som taler baade med PolyStrata
@@ -506,7 +539,9 @@ async function releaseAllVram() {
     try {
       // Assistentens egen modell skal bli staaende - den er en av dem vi vil ha.
       if (ASSISTANT.model && server.modelId === ASSISTANT.model) continue;
+      const s0 = Date.now();
       const status = await localModels.serverStatus(server).catch(() => null);
+      const s1 = Date.now();
       if (status && status.running) assistantState.wasRunning.push(server.id);
       if (status && status.loaded === false && !status.running) continue;
       try {
@@ -514,7 +549,10 @@ async function releaseAllVram() {
       } catch {
         // ingen aktiv runde aa avbryte
       }
+      const s2 = Date.now();
       const ok = await localModels.unloadManagedModel(server);
+      const s3 = Date.now();
+      log("info", `VRAM-ut ${server.id}: status ${s1 - s0} ms, cancel ${s2 - s1} ms, unload ${s3 - s2} ms (${ok})`);
       if (ok) {
         released.push({ engine: server.engine || server.provider, model: server.modelId || server.id });
         assistantState.unloadedServers.push(server.id);
@@ -548,24 +586,32 @@ async function releaseAllVram() {
   // Noen servere (PolyStrata har vist dette) svarer «unloaded» men beholder
   // minnet i prosessen. Da stopper vi prosessen og venter til kortet faktisk
   // er ledig - ellers faar ikke assistentmodellen plass.
-  let held = await gpuUsedMb();
-  if (held != null && held > 4000) {
-    for (const server of servers) {
-      if (!server.control || !server.control.stop) continue;
+  let held = await gpuUsedMbAny();
+  // En server kan melde at modellen er lastet ut og likevel holde minnet.
+  // Vi stopper bare servere vi faktisk provide aa laste ut, og bare naar det
+  // fortsatt ligger mye i VRAM.
+  const stoppable = servers.filter((server) =>
+    server.control && server.control.stop && assistantState.unloadedServers.includes(server.id));
+  if (held != null && held > 4000 && stoppable.length) {
+    for (const server of stoppable) {
       try {
         await localModels.stopManagedServer(server);
         released.push({ engine: server.engine || server.provider, model: server.modelId || server.id, via: "stop" });
-        if (!assistantState.unloadedServers.includes(server.id)) assistantState.unloadedServers.push(server.id);
         log("info", `Stoppet ${server.id}: den holdt fortsatt ${held} MiB VRAM`);
       } catch (error) {
         log("warn", `Kunne ikke stoppe ${server.id}: ${error.message}`);
       }
     }
-    for (let i = 0; i < 20; i += 1) {
-      await new Promise((done) => setTimeout(done, 500));
-      held = await gpuUsedMb();
-      if (held == null || held <= 4000) break;
-    }
+  }
+  // Vent til nivået slutter aa falle, ikke til en fast grense: assistent-
+  // modellen skal faa bli staaende, og da blir «under 4000 MiB» aldri sant.
+  let previous = held;
+  for (let i = 0; i < 24; i += 1) {
+    await new Promise((done) => setTimeout(done, 250));
+    const now = await gpuUsedMbAny();
+    if (now == null) break;
+    if (previous != null && now >= previous - 50) break;
+    previous = now;
   }
   return released;
 }
@@ -1062,7 +1108,7 @@ async function writeSessionTitle(file, name) {
   }
   if (!renamed) {
     try { fs.unlinkSync(temp); } catch {}
-    throw new Error("Kunne ikke omdÃ¸pe sesjonsfilen (Windows-fillÃ¥s)");
+    throw new Error("Kunne ikke omdøpe sesjonsfilen (Windows-fillås)");
   }
   sessionCache.delete(resolved);
 }
@@ -1361,7 +1407,7 @@ class OmpRuntime {
     if (restricted) args.push("--extension", path.join(HERE, "workspace-extension.mjs"));
     resources.env.OMP_BRIDGE_RESOURCE_OPTIONS = JSON.stringify(options);
     // OMP-moduser: always-ask | always-ask-cached | write | yolo ("write" =
-    // spÃ¸r ved sletting/store endringer; "yolo" = godkjenn alt automatisk).
+    // spør ved sletting/store endringer; "yolo" = godkjenn alt automatisk).
     this.approvalMode = CONFIG.approvalMode;
     if (this.approvalMode === "deny") {
       args.push("--no-tools", "--no-extensions", "--no-skills");
@@ -1419,7 +1465,7 @@ class OmpRuntime {
         this.broadcast({ type: "session_settled", cwd: this.cwd });
       }
       this.broadcast({ type: "backend", status: "offline", cwd: this.cwd, error: this.stderrTail.slice(-3).join("\n") });
-      if (gotifyEnabledFor("omp_error")) sendGotify("OMP frakoblet", `OMP-prosessen stoppet pÃ¥ ${this.cwd}`, 7, `offline:${this.cwd}`).catch(() => {});
+      if (gotifyEnabledFor("omp_error")) sendGotify("OMP frakoblet", `OMP-prosessen stoppet på ${this.cwd}`, 7, `offline:${this.cwd}`).catch(() => {});
     });
     child.on("error", (error) => {
       log("error", `omp spawn failed: ${error.message}`);
@@ -1714,7 +1760,7 @@ class OmpRuntime {
     if (frame.type === "session_settled") {
       this.pendingUi.clear();
       this.broadcast({ type: "session_settled", cwd: this.cwd });
-      if (gotifyEnabledFor("task_done")) sendGotify("Oppgave fullfÃ¸rt", `OMP fullfÃ¸rte en oppgave i ${this.cwd}`, 4, `settled:${this.cwd}:${Date.now()}`).catch(() => {});
+      if (gotifyEnabledFor("task_done")) sendGotify("Oppgave fullført", `OMP fullførte en oppgave i ${this.cwd}`, 4, `settled:${this.cwd}:${Date.now()}`).catch(() => {});
       return;
     }
 
@@ -1807,10 +1853,10 @@ class OmpRuntime {
     this.pendingUi.set(frame.id, request);
     this.broadcast(request);
     if (frame.title !== "Enhetsstyring · godkjenning" && gotifyEnabledFor("approval") && (method === "select" || method === "confirm")) {
-      sendGotify("Godkjenning nÃ¸dvendig", `${frame.title || "OMP"}: ${frame.message || ""}`.trim(), 7, `approval:${this.cwd}:${frame.id}`).catch(() => {});
+      sendGotify("Godkjenning nødvendig", `${frame.title || "OMP"}: ${frame.message || ""}`.trim(), 7, `approval:${this.cwd}:${frame.id}`).catch(() => {});
     }
     if (gotifyEnabledFor("agent_waiting") && (method === "input" || method === "editor" || method === "ask")) {
-      sendGotify("Agent venter pÃ¥ svar", `${frame.title || "OMP"} venter pÃ¥ input`, 5, `waiting:${this.cwd}:${frame.id}`).catch(() => {});
+      sendGotify("Agent venter på svar", `${frame.title || "OMP"} venter på input`, 5, `waiting:${this.cwd}:${frame.id}`).catch(() => {});
     }
   }
 
@@ -2438,7 +2484,7 @@ async function evictIdle(keep) {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Filbehandler-hjelpere (liste/overfÃ¸ring/sikkerhet)
+// Filbehandler-hjelpere (liste/overføring/sikkerhet)
 // ---------------------------------------------------------------------------
 
 const fsJobs = new Map();
@@ -2615,7 +2661,7 @@ function readBody(req, limitBytes = 64 * 1024 * 1024) {
     req.on("data", (chunk) => {
       size += chunk.length;
       if (size > limitBytes) {
-        reject(new Error("ForespÃ¸rselen er for stor"));
+        reject(new Error("Forespørselen er for stor"));
         req.destroy();
         return;
       }
@@ -2866,7 +2912,7 @@ function networkInterfaces() {
       if (!addr || addr.family !== "IPv4" || addr.internal) continue;
       const mac = (addr.mac || "").trim().toUpperCase();
       if (!mac || mac === "00:00:00:00:00:00") continue;
-      // Ekskluder multicast MAC (fÃ¸rste byte's siste bit = 1)
+      // Ekskluder multicast MAC (første byte's siste bit = 1)
       const firstByte = parseInt(mac.split(":")[0], 16);
       if (isNaN(firstByte) || (firstByte & 1) !== 0) continue;
       // Normaliser MAC
@@ -2887,7 +2933,7 @@ function networkInterfaces() {
       });
     }
   }
-  // Prioriter Ethernet-adaptere fÃ¸rst
+  // Prioriter Ethernet-adaptere først
   out.sort((a, b) => {
     if (a.wolCapable && !b.wolCapable) return -1;
     if (!a.wolCapable && b.wolCapable) return 1;
@@ -3447,7 +3493,7 @@ async function handle(req, res) {
     return json(res, 401, { error: "Ugyldig eller manglende token" });
   }
   if (rateLimited(req)) {
-    return json(res, 429, { error: "For mange forespÃ¸rsler" });
+    return json(res, 429, { error: "For mange forespørsler" });
   }
 
   try {
@@ -3487,12 +3533,21 @@ async function handle(req, res) {
       case "POST /assistant/start": {
         // Fast regel: alt som ligger i VRAM ut foerst, saa talemotor og
         // assistentmodell inn. Brukeren skal ikke trenge aa gjore noe.
-        const beforeMb = await gpuUsedMb();
+        const beforeMb = await gpuUsedMbAny();
+        const t0 = Date.now();
         const released = await releaseAllVram();
+        const tRelease = Date.now();
         await new Promise((done) => setTimeout(done, 400));
         const engine = await ensureAssistantEngine();
-        const model = await ensureAssistantModel();
-        const afterMb = await gpuUsedMb();
+        const tEngine = Date.now();
+        // Vi varmer ikke assistentmodellen her. OMP laster den selv naar
+        // samtalen byttes til den, med sin egen kontekst - og da blir det én
+        // lasting i stedet for to. Det sparer 8-9 sekunder paa hvert start.
+        const model = { model: ASSISTANT.model || null, loaded: null, warmed: false };
+        const tModel = Date.now();
+        const afterMb = await gpuUsedMbAny();
+        log("info", `Talemodus tider: vram-ut ${tRelease - t0} ms, talemotor ${tEngine - tRelease} ms, ` +
+          `modell ${tModel - tEngine} ms, totalt ${tModel - t0} ms`);
         if (!engine.health.reachable) {
           assistantState.lastError = engine.health.error || "utilgjengelig";
           return json(res, 503, {
@@ -4104,7 +4159,7 @@ async function handle(req, res) {
           const low = q.toLowerCase();
           const matched = [];
           const matchedFiles = new Set();
-          // 1) Billig metadata-sÃ¸k (tittel, mappe).
+          // 1) Billig metadata-søk (tittel, mappe).
           for (const session of sessions) {
             const haystack = `${session.title || ""} ${session.cwd || ""}`.toLowerCase();
             if (haystack.includes(low)) {
@@ -4112,7 +4167,7 @@ async function handle(req, res) {
               matchedFiles.add(session.file);
             }
           }
-          // 2) Valgfritt innholdssÃ¸k, kun hvis vi trenger flere resultater og
+          // 2) Valgfritt innholdssøk, kun hvis vi trenger flere resultater og
           //    brukeren eksplisitt ber om det.
           if (content && matched.length < (offset + (limit || sessions.length))) {
             for (const session of sessions) {
@@ -4483,7 +4538,7 @@ async function handle(req, res) {
           }
         } catch {}
         if (metaObj?.originalFile) {
-          // behold meta for gjenopprettet fil hvis Ã¸nskelig (ikke nÃ¸dvendig)
+          // behold meta for gjenopprettet fil hvis ønskelig (ikke nødvendig)
         }
         sessionCache.delete(file);
         return json(res, 200, { ok: true, file: target });
@@ -5204,7 +5259,7 @@ async function handle(req, res) {
           if (!target) return json(res, 404, { error: "Fant ikke samtalen" });
           if (target.cwd && !samePath(existingDir(target.cwd), cwd)) {
             return json(res, 409, {
-              error: "Samtalen tilhÃ¸rer en annen arbeidsmappe. Ã…pne den pÃ¥ nytt fra listen.",
+              error: "Samtalen tilhører en annen arbeidsmappe. Åpne den på nytt fra listen.",
             });
           }
         }
@@ -5427,7 +5482,7 @@ async function handle(req, res) {
         // `branch` restores the conversation to just before the selected entry;
         // re-prompting the same message is OMP's own way of regenerating.
         const branch = await runtime.rpc("branch", { entryId: body.entryId }, 60000);
-        if (branch?.cancelled) return json(res, 409, { error: "OMP avbrÃ¸t branching" });
+        if (branch?.cancelled) return json(res, 409, { error: "OMP avbrøt branching" });
         const message = body.text || branch?.text || "";
         if (!message.trim()) return json(res, 400, { error: "Tom melding etter branching" });
         runtime.working = true;
@@ -5772,7 +5827,7 @@ async function handle(req, res) {
       }
 
       case "POST /api/gotify/test": {
-        const ok = await sendGotify("Nimay OMP â€” test", "Gotify-tilkobling fungerer.", 5, null);
+        const ok = await sendGotify("Nimay OMP — test", "Gotify-tilkobling fungerer.", 5, null);
         return json(res, ok ? 200 : 500, { ok });
       }
 
@@ -5869,7 +5924,7 @@ async function handle(req, res) {
         const stat = (() => { try { return fs.statSync(p); } catch { return null; } })();
         if (!stat) return json(res, 404, { error: `Fant ikke ${p}` });
 
-        // PC -> telefon: binÃ¦r nedlasting med HTTP Range (store filer, gjenopptak).
+        // PC -> telefon: binær nedlasting med HTTP Range (store filer, gjenopptak).
         if (route === "GET /api/files/download") {
           if (!stat.isFile()) return json(res, 400, { error: "Kan ikke laste ned en mappe" });
           const total = Number(stat.size);
@@ -5903,7 +5958,7 @@ async function handle(req, res) {
           return undefined;
         }
 
-        // Filintegritet: beregn sha256 for sammenligning etter overfÃ¸ring
+        // Filintegritet: beregn sha256 for sammenligning etter overføring
         if (route === "GET /api/files/hash") {
           const hash = crypto.createHash("sha256");
           await new Promise((resolve, reject) => {
@@ -5987,12 +6042,12 @@ async function handle(req, res) {
           log("info", `Slettet ${target}`);
           return json(res, 200, { ok: true });
         }
-        // copy / move kjÃ¸rer i bakgrunnen med fremskritt (SSE fs_job)
+        // copy / move kjører i bakgrunnen med fremskritt (SSE fs_job)
         const op = route.endsWith("/copy") ? "copy" : "move";
         const from = path.resolve(String(body.from || ""));
         const to = path.resolve(String(body.to || ""));
         if (!path.isAbsolute(from) || !path.isAbsolute(to)) return json(res, 400, { error: "Kun absolutte stier" });
-        if (from === to) return json(res, 400, { error: "Kilde og mÃ¥l er identisk" });
+        if (from === to) return json(res, 400, { error: "Kilde og mål er identisk" });
         if (!fs.existsSync(from)) return json(res, 404, { error: `Fant ikke ${from}` });
         // `to` kan være en mappe (kopier inn i den) eller en full målsti.
         let target = to;
@@ -6022,7 +6077,7 @@ async function handle(req, res) {
       }
 
       case "POST /api/files/upload": {
-        // Telefon -> PC: rÃ¥ byte-kropp (application/octet-stream), chunk-visning:
+        // Telefon -> PC: rå byte-kropp (application/octet-stream), chunk-visning:
         // /api/files/upload?path=<target-dir>&name=<fil>.<ext>&offset=<N>&finalize=1
         const url = new URL(req.url, "http://localhost");
         const p = path.resolve(url.searchParams.get("path") || "");
@@ -6044,7 +6099,7 @@ async function handle(req, res) {
         // `offset` bytes.
         const resume = offset > 0 && (fs.statSync(tmp, { throwIfNoEntry: false })?.size ?? -1) === offset;
         if (offset > 0 && !resume) {
-          return json(res, 409, { error: "Midlertidig fil mangler for gjenopptak; start pÃ¥ ny" });
+          return json(res, 409, { error: "Midlertidig fil mangler for gjenopptak; start på ny" });
         }
         if (resume) hash.update(fs.readFileSync(tmp));
         // One stream, with an error handler: the previous version opened an
@@ -6110,7 +6165,7 @@ async function saveAttachments(cwd, files) {
 // ---------------------------------------------------------------------------
 
 // ===========================================================================
-// Terminal (PTY over WebSocket) â€” Etappe 4
+// Terminal (PTY over WebSocket) — Etappe 4
 // ===========================================================================
 
 const terminalSessions = new Map();
@@ -6491,7 +6546,7 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   }
   log("info", `Nimay OMP Chat Bridge ${VERSION} listening on ${CONFIG.host}:${CONFIG.port}`);
   log("info", `session storage: ${SESSIONS_ROOT}`);
-  log("info", `approval mode: ${CONFIG.approvalMode} Â· terminal: ${CONFIG.allowBash ? "enabled" : "disabled"}`);
+  log("info", `approval mode: ${CONFIG.approvalMode} · terminal: ${CONFIG.allowBash ? "enabled" : "disabled"}`);
   for (const host of hosts) log("info", `pairing: omp2://${host}:${CONFIG.port} (token: bridge/config.json)`);
   log("info", `QR: /ompqr i OMP, eller python tools/omp_qr.py --bridge ${hosts[0] || "127.0.0.1"}:${CONFIG.port}`);
 });

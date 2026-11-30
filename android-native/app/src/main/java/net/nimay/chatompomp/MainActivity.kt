@@ -24,6 +24,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         installCrashLog()
+        // Testinngang for tale: hvis denne filen er lagt inn, leser mikrofonen
+        // den i stedet for ekte lyd. Filen finnes ikke i en vanlig installasjon.
+        AssistantAudio.testWav = java.io.File(getExternalFilesDir(null), "test-utterance.wav")
+            .takeIf { it.exists() }
         handleIntent(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {

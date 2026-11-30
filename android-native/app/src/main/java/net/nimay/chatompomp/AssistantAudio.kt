@@ -18,6 +18,68 @@ import kotlin.math.sqrt
 object AssistantAudio {
     const val TARGET_RATE = 16000
 
+    /**
+     * Testinngang for hele tale-sloyfen: naar denne er satt og filen finnes,
+     * leser mikrofonen filen i stedet for ekte lyd. Settes bare av debug-bygget
+     * naar testfilen er lagt inn paa enheten.
+     */
+    @Volatile var testWav: java.io.File? = null
+
+    /** Leser en 16-bits WAV og gir samplingsfrekvens og samplene som ShortArray. */
+    internal fun readWav(file: java.io.File): Pair<Int, ShortArray>? {
+        return try {
+            val bytes = file.readBytes()
+            if (bytes.size < 44) return null
+            var pos = 12
+            var rate = 16000
+            var bits = 16
+            var dataStart = -1
+            var dataSize = 0
+            while (pos + 8 <= bytes.size) {
+                val id = String(bytes, pos, 4, Charsets.US_ASCII)
+                val size = (bytes[pos + 4].toInt() and 0xff) or ((bytes[pos + 5].toInt() and 0xff) shl 8) or
+                    ((bytes[pos + 6].toInt() and 0xff) shl 16) or ((bytes[pos + 7].toInt() and 0xff) shl 24)
+                if (id == "fmt ") {
+                    rate = (bytes[pos + 12].toInt() and 0xff) or ((bytes[pos + 13].toInt() and 0xff) shl 8) or
+                        ((bytes[pos + 14].toInt() and 0xff) shl 16) or ((bytes[pos + 15].toInt() and 0xff) shl 24)
+                    bits = (bytes[pos + 22].toInt() and 0xff) or ((bytes[pos + 23].toInt() and 0xff) shl 8)
+                } else if (id == "data") {
+                    dataStart = pos + 8
+                    dataSize = minOf(size, bytes.size - dataStart)
+                    break
+                }
+                pos += 8 + size + (size and 1)
+            }
+            if (dataStart < 0 || bits != 16) return null
+            val count = dataSize / 2
+            val samples = ShortArray(count)
+            for (i in 0 until count) {
+                val lo = bytes[dataStart + i * 2].toInt() and 0xff
+                val hi = bytes[dataStart + i * 2 + 1].toInt()
+                samples[i] = ((hi shl 8) or lo).toShort()
+            }
+            rate to samples
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Enkel nedskalering til 16 kHz - godt nok for talegjenkjenning i test. */
+    internal fun resampleTo16k(samples: ShortArray, rate: Int): ShortArray {
+        if (rate <= 0 || rate == TARGET_RATE) return samples
+        val ratio = rate.toDouble() / TARGET_RATE
+        val outSize = (samples.size / ratio).toInt().coerceAtLeast(1)
+        val out = ShortArray(outSize)
+        for (i in 0 until outSize) {
+            val start = (i * ratio).toInt()
+            val end = minOf(samples.size, ((i + 1) * ratio).toInt().coerceAtLeast(start + 1))
+            var sum = 0L
+            for (j in start until end) sum += samples[j]
+            out[i] = (sum / (end - start).coerceAtLeast(1)).toShort()
+        }
+        return out
+    }
+
     class Mic {
         private var record: AudioRecord? = null
         private var worker: Thread? = null
@@ -27,11 +89,47 @@ object AssistantAudio {
             private set
         @Volatile private var running = false
 
+        /**
+         * Testinngang: hvis denne filen finnes, leses den som om den kom fra
+         * mikrofonen. Brukes for aa teste hele tale-sloyfen uten aa snakke.
+         * Filen finnes aldri i en vanlig installasjon.
+         */
+        val testWav: java.io.File? get() = AssistantAudio.testWav
+
         val isRunning: Boolean get() = running
 
         fun start(): Boolean {
             if (running) return true
             raw.reset()
+            val testFile = testWav?.takeIf { it.exists() }
+            if (testFile != null) {
+                val (rate, samples) = readWav(testFile) ?: return false
+                if (samples.isEmpty()) return false
+                val pcm16 = resampleTo16k(samples, rate)
+                running = true
+                worker = Thread {
+                    val chunk = 1600 // 100 ms ved 16 kHz
+                    var offset = 0
+                    while (running && offset < pcm16.size) {
+                        val size = minOf(chunk, pcm16.size - offset)
+                        val buffer = ByteArray(size * 2)
+                        var sum = 0.0
+                        for (i in 0 until size) {
+                            val value = pcm16[offset + i].toInt()
+                            buffer[i * 2] = (value and 0xff).toByte()
+                            buffer[i * 2 + 1] = ((value shr 8) and 0xff).toByte()
+                            val v = value / 32768.0
+                            sum += v * v
+                        }
+                        synchronized(lock) { raw.write(buffer, 0, buffer.size) }
+                        level = minOf(1f, (sqrt(sum / size) * 6.0).toFloat())
+                        offset += size
+                        Thread.sleep(100)
+                    }
+                    level = 0f
+                }.apply { isDaemon = true; start() }
+                return true
+            }
             val minBuffer = AudioRecord.getMinBufferSize(
                 TARGET_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
             )

@@ -94,6 +94,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -146,7 +147,7 @@ fun PairingScreen(vm: AppViewModel, onPaired: () -> Unit = {}, onBack: (() -> Un
                     color = MaterialTheme.colorScheme.onPrimary)
             }
             Spacer(Modifier.height(18.dp))
-            Text("Chat OMP OMP", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Text(
                 "Åpne OMP Desktop, vis QR-koden (eller kopier paringslenken) og lim den inn her.",
@@ -307,7 +308,7 @@ fun MainApp(vm: AppViewModel) {
                     title = {
                         Column {
                             Text(
-                                vm.activeTitle.ifBlank { "Chat OMP OMP" },
+                                vm.activeTitle.ifBlank { stringResource(R.string.app_name) },
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -896,8 +897,7 @@ fun VoiceOverlay(vm: AppViewModel) {
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
-                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") } +
+                            vm.assistantVoice.ifBlank { "Nimay" } + " · " + vm.activeModelName.ifBlank { "—" } +
                                 " · " + vm.assistantContextPercent + " %",
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
@@ -960,8 +960,8 @@ fun VoiceOverlay(vm: AppViewModel) {
                 Spacer(Modifier.height(10.dp))
                 Text(
                     t(
-                        "OMP-modellen ble lastet ut for å gi plass til stemmen. Velg en sky-modell hvis den skal kunne svare samtidig.",
-                        "The OMP model was unloaded to make room for the voice. Pick a cloud model if it should answer at the same time.",
+                        "OMP-modellen ble lastet ut for å gi plass til stemmen. Talemodellen under tar over når du snakker.",
+                        "The OMP model was unloaded to make room for the voice. The voice model below takes over when you speak.",
                     ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -969,7 +969,7 @@ fun VoiceOverlay(vm: AppViewModel) {
                 )
             }
             Spacer(Modifier.weight(1f))
-            Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size((170 + level * 70).dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f + level * 0.22f)),
@@ -1415,7 +1415,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                 }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 Text(
-                    "Chat OMP OMP · v" + BuildConfig.VERSION_NAME,
+                    stringResource(R.string.app_name) + " · v" + BuildConfig.VERSION_NAME,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
@@ -2400,7 +2400,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "Chat OMP OMP · v" + BuildConfig.VERSION_NAME,
+                stringResource(R.string.app_name) + " · v" + BuildConfig.VERSION_NAME,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

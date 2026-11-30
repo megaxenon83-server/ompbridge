@@ -1492,9 +1492,7 @@ class ChatViewModel {
     private fun phase(next: AssistantPhase, step: String = "") {        assistantPhase = next
         assistantStep = step
         // Overlegget skal bare ligge over appen naar en talesamtale faktisk
-        // paagaar - ikke naar en vanlig chatmelding setter fasen til «Tenker».
-        if (next == AssistantPhase.Listening || next == AssistantPhase.Speaking) assistantOverlay = true
-        if (next == AssistantPhase.Idle) assistantOverlay = false
+        // paagaar. Det styres av assistantOverlay, ikke av fasen.
     }
 
     private val assistantMic = AssistantAudio.Mic()
@@ -1749,6 +1747,7 @@ class ChatViewModel {
 
     fun stopAssistantConversation() {
         assistantConfirmExit = false
+        assistantOverlay = false
         assistantListening = false
         listeningJob?.cancel()
         listeningJob = null
@@ -1833,15 +1832,35 @@ class ChatViewModel {
             if (!assistantMic.start()) {
                 voiceTrace("mic: startet IKKE")
                 assistantNotice = "Fant ingen mikrofon."
-                phase(AssistantPhase.Idle)
+                stopAssistantConversation()
                 return@launch
             }
             voiceTrace("mic: startet ok")
+            assistantOverlay = true
             assistantListening = true
             voiceUntil = System.currentTimeMillis() + 120_000
             phase(AssistantPhase.Listening, "Lytter – bare snakk")
             listeningJob = scope.launch { listenLoop() }
         }
+    }
+
+    /**
+     * Starter mikrofonen paa nytt innenfor samme talesamtale, uten aa laste
+     * motor og modell paa nytt. Brukes etter hvert svar.
+     */
+    private fun beginListening() {
+        if (assistantListening) return
+        if (!assistantOverlay) return
+        if (!assistantMic.start()) {
+            assistantNotice = "Mistet mikrofonen."
+            stopAssistantConversation()
+            return
+        }
+        assistantListening = true
+        assistantLevel = 0f
+        voiceUntil = System.currentTimeMillis() + 120_000
+        phase(AssistantPhase.Listening, "Lytter – bare snakk")
+        listeningJob = scope.launch { listenLoop() }
     }
 
     private suspend fun listenLoop() {
@@ -1906,7 +1925,8 @@ class ChatViewModel {
         val wav = assistantMic.stop()
         assistantLevel = 0f
         if (wav.size < 4000) {
-            phase(AssistantPhase.Idle)
+            assistantNotice = "Hørte ikke noe – prøv igjen."
+            if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
             return
         }
         scope.launch {
@@ -1919,12 +1939,11 @@ class ChatViewModel {
             }.getOrNull().orEmpty()
             if (text.isBlank()) {
                 assistantNotice = "Hørte ikke noe – prøv igjen."
-                phase(AssistantPhase.Idle)
+                if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 return@launch
             }
             updateDraft(text)
-            phase(AssistantPhase.Idle)
-            if (send) send(text)
+            if (send) send(text) else phase(AssistantPhase.Idle)
         }
     }
 
@@ -1943,26 +1962,22 @@ class ChatViewModel {
                 if (b64.isBlank()) throw IllegalStateException("Fikk ingen lyd fra assistenten.")
                 phase(AssistantPhase.Speaking, "Leser opp – snakk hvis du vil avbryte")
                 AssistantAudio.play(java.util.Base64.getDecoder().decode(b64)) {
-                    if (assistantPhase == AssistantPhase.Speaking) phase(AssistantPhase.Idle)
-                    // I talemodus gaar hun rett tilbake til aa lytte etter svaret.
-                    if (isVoiceMode() && !assistantListening) startListening()
+                    // Tilbake til lytting naar hun er ferdig, saa samtalen gaar videre.
+                    if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 }
                 watchForBargeIn()
             }.onFailure {
                 assistantNotice = it.message ?: "Kunne ikke lese opp."
-                phase(AssistantPhase.Idle)
+                if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
             }
         }
     }
 
     /** Leser det siste svaret hoeyt, men bare naar talemodus er aktiv. */
     private fun speakLastAnswer() {
-        if (!isVoiceMode()) {
-            phase(AssistantPhase.Idle)
-            return
-        }
+        if (!assistantOverlay) return
         val text = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
-        if (text.isNotBlank()) speakAssistant(text)
+        if (text.isNotBlank()) speakAssistant(text) else beginListening()
     }
 
     /**
