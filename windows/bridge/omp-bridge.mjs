@@ -353,6 +353,7 @@ const ASSISTANT = {
   numCtx: Math.max(16384, Number(CONFIG.assistant.numCtx) || 32768),
   unloadVoiceOnIdle: CONFIG.assistant?.unloadVoiceOnIdle === true,
   startCommand: String(CONFIG.assistant.startCommand || ""),
+  startCwd: String(CONFIG.assistant.startCwd || ""),
 };
 const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [], wasRunning: [] };
 let assistantIdleTimer = null;
@@ -396,26 +397,26 @@ async function endAssistantIdle() {
     assistantIdleTimer = null;
   }
   let unloaded = false;
-  // Stemmemodellen er 11-12 GB og bruker 2-3 minutter paa aa laste, saa vi vil
-  // beholde den. Men OMP skal faa modellen sin tilbake - er det ikke plass til
-  // begge, slipper vi stemmen heller enn aa la OMP gaa tom for VRAM.
+  // Slipp spraakmodellen forst - da blir det plass til aa beholde stemmen varm,
+  // og neste talesamtale starter paa et par sekunder i stedet for tjueto.
+  const modelDropped = await unloadAssistantModel();
   let keepVoice = !ASSISTANT.unloadVoiceOnIdle;
   if (keepVoice) {
+    await new Promise((done) => setTimeout(done, 600));
     const used = await gpuUsedMbAny();
     const total = gpuTotalMbFast();
-    if (used != null && total != null && total - used < 8000) {
+    if (used != null && total != null && total - used < 6000) {
       keepVoice = false;
       log("info", `Slipper stemmemodellen: OMP trenger plassen (${total - used} MiB ledig)`);
     }
   }
   if (!keepVoice) {
     try {
-      unloaded = (await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 })).ok;
+      unloaded = await releaseVoiceEngine("idle");
     } catch {
       // motoren kan allerede ha sluppet modellen
     }
   }
-  const modelDropped = await unloadAssistantModel();
   const restarted = [];
   for (const id of assistantState.wasRunning.slice()) {
     const server = (localModels.loadManagedServers() || []).find((item) => item.id === id);
@@ -528,7 +529,60 @@ function gpuUsedMbFast() {
   return null;
 }
 
-/** Total VRAM i MiB, eller null hvis den ikke kan leses. */
+/**
+ * Slipper stemmemodellen og sjekker at VRAM faktisk blir ledig. PyTorch gir
+ * ikke alltid blokkene tilbake, selv ikke med empty_cache - da holder prosessen
+ * 7 GB selv om den sier at modellen er sluppet, og OMP faar ikke plass til aa
+ * svare. Da stopper vi prosessen; den startes igjen ved neste talestart.
+ */
+async function releaseVoiceEngine(reason) {
+  const before = await gpuUsedMbAny();
+  try {
+    await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 });
+  } catch {
+    // motoren kan allerede ha sluppet modellen
+  }
+  await new Promise((done) => setTimeout(done, 1200));
+  const after = await gpuUsedMbAny();
+  const freed = before != null && after != null ? before - after : null;
+  if (freed != null && freed < 800) {
+    const pid = pidOnPort(ASSISTANT.url);
+    if (pid) {
+      try {
+        process.kill(pid);
+        log("info", `Stoppet talemotoren (pid ${pid}): slapp ikke VRAM (${freed} MiB frigjort, ${reason})`);
+        for (let i = 0; i < 20; i += 1) {
+          await new Promise((done) => setTimeout(done, 250));
+          const now = await gpuUsedMbAny();
+          if (now == null || before == null || before - now >= 3000) break;
+        }
+        return true;
+      } catch (error) {
+        log("warn", `Kunne ikke stoppe talemotoren: ${error.message}`);
+      }
+    }
+  }
+  return freed == null || freed >= 800;
+}
+
+/** Finner prosess-id som lytter paa porten i en URL. */
+function pidOnPort(url) {
+  try {
+    const port = Number(new URL(url).port || 80);
+    const out = execFileSync("netstat", ["-ano", "-p", "TCP"], { timeout: 4000, windowsHide: true }).toString();
+    for (const line of out.split(/\r?\n/)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 5) continue;
+      if (!parts[1].endsWith(":" + port)) continue;
+      if (!/LISTENING/i.test(parts[3])) continue;
+      const pid = Number(parts[4]);
+      if (Number.isFinite(pid) && pid > 4) return pid;
+    }
+  } catch {
+    // netstat utilgjengelig
+  }
+  return null;
+}
 let gpuTotalCache = { at: 0, mb: null };
 function gpuTotalMbFast() {
   const now = Date.now();
@@ -660,7 +714,14 @@ async function ensureAssistantEngine() {
   if (health.reachable) return { started: false, health };
   if (!ASSISTANT.startCommand) return { started: false, health };
   try {
-    const child = spawn(ASSISTANT.startCommand, { shell: true, detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(ASSISTANT.startCommand, {
+      shell: true,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      // Modulen ligger i prosjektmappen, saa vi maa starte der.
+      cwd: ASSISTANT.startCwd || undefined,
+    });
     child.unref();
     log("info", "Starter talemotoren");
   } catch (error) {
@@ -3618,7 +3679,7 @@ async function handle(req, res) {
         assistantState.warmUntil = 0;
         // Slipp stemmemodellen og gi plassen tilbake med en gang.
         try {
-          await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 });
+          await releaseVoiceEngine("stop");
         } catch {
           // allerede lastet ut
         }
