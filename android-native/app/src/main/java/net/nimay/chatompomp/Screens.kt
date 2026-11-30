@@ -911,7 +911,7 @@ fun VoiceOverlay(vm: AppViewModel) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"))
                 }
             }
-            if (vm.assistantContextWarn >= 75) {
+            if (vm.assistantContextWarn > 0) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(

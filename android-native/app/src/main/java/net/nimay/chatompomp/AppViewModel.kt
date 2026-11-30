@@ -2236,15 +2236,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!isVoiceMode()) return
         val percent = assistantContextPercent
         val threshold = when {
-            percent >= 90 -> 90
-            percent >= 75 -> 75
+            percent >= CONTEXT_WARN_HIGH -> CONTEXT_WARN_HIGH
+            percent >= CONTEXT_WARN_LOW -> CONTEXT_WARN_LOW
             else -> 0
         }
         if (threshold == 0 || threshold <= lastContextWarn) return
         lastContextWarn = threshold
         assistantContextWarn = threshold
         speakAssistant(
-            if (threshold >= 90) {
+            if (threshold >= CONTEXT_WARN_HIGH) {
                 tr("Konteksten er nesten full. Start en ny talesamtale, eller bytt til en sky-modell.",
                    "The context is almost full. Start a new voice chat, or switch to a cloud model.")
             } else {
@@ -2268,7 +2268,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(100)
                 waited += 1
             }
-            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) startListening()
+            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) beginListening()
         }
     }
 
@@ -2710,4 +2710,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 private val CHAT_MODES = setOf("chat", "plan", "build")
 
 /** Hva assistenten holder paa med, vist over skrivefeltet. */
+/** Terskler for naar hun sier fra om konteksten. */
+private const val CONTEXT_WARN_LOW = 75
+private const val CONTEXT_WARN_HIGH = 90
+
 enum class AssistantPhase { Idle, Starting, Listening, Transcribing, Thinking, Speaking }

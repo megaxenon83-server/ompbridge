@@ -242,7 +242,7 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"), tint = theme.muted, modifier = Modifier.size(16.dp))
                 }
             }
-            if (vm.assistantContextWarn >= 75) {
+            if (vm.assistantContextWarn > 0) {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Surface(

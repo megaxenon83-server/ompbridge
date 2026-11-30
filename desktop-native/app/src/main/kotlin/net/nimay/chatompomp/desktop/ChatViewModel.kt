@@ -1586,7 +1586,7 @@ class ChatViewModel {
                 delay(100)
                 waited += 1
             }
-            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) startListening()
+            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) beginListening()
         }
     }
 
