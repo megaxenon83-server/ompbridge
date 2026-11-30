@@ -1784,7 +1784,17 @@ class ChatViewModel {
             }
             // Tale skal virke uten at du først har åpnet en samtale.
             if (activeFile.isBlank()) {
-                val cwd = sessions.firstOrNull()?.cwd.orEmpty()
+                var cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                if (cwd.isBlank()) {
+                    // Ved oppstart kan samtalelisten fortsatt være tom.
+                    refresh()
+                    var ventet = 0
+                    while (sessions.isEmpty() && ventet < 50) {
+                        delay(100)
+                        ventet += 1
+                    }
+                    cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                }
                 if (cwd.isBlank()) {
                     assistantNotice = "Fant ingen prosjekter å starte samtalen i."
                     phase(AssistantPhase.Idle)

@@ -207,6 +207,11 @@ fun CodexShell(
         if (palette) {
             CommandOverlay(vm, onDismiss = { state.closePalette() }, onGo = { state.go(it) })
         }
+        // Testinngang: OMP_VOICE_TEST=1 aapner tale-modus ved oppstart, slik at
+        // skjermen kan verifiseres uten aa trykke. Uten variabelen gjor den intet.
+        LaunchedEffect(Unit) {
+            if (System.getenv("OMP_VOICE_TEST") == "1") vm.toggleAssistantMic()
+        }
         if (vm.assistantOverlay) {
             VoiceOverlay(vm)
         }

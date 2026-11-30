@@ -3569,7 +3569,9 @@ async function handle(req, res) {
           });
         }
         assistantTouch();
-        warmFillers();
+        // Fyllordene varmes ikke lenger ved start: ti genereringer presset VRAM
+        // til taket samtidig som spraakmodellen skulle inn. Forste fyllord
+        // genereres naar det trengs, og caches i broen etterpaa.
         const names = released.map((item) => `${item.engine}:${item.model}`).join(", ") || "ingen";
         log("info", `Talemodus: lastet ut ${names}; talemotor ${engine.started ? "startet" : "var oppe"}; ` +
           `modell ${model.model || "-"} ${model.loaded ? "lastet" : "ikke lastet"}; VRAM ${beforeMb ?? "?"} -> ${afterMb ?? "?"} MiB`);
@@ -3614,10 +3616,22 @@ async function handle(req, res) {
       }
 
       case "POST /assistant/filler": {
-        // Kort tenkelyd i hennes stemme, cachet hos Nimay.
+        // Kort tenkelyd i hennes stemme. Den genereres én gang og caches her:
+        // hver generering tar flere sekunder og presser VRAM til taket, og et
+        // fyllord skal ikke koste mer enn selve svaret.
+        if (assistantState.fillerAudio) {
+          assistantTouch();
+          return json(res, 200, {
+            ok: true,
+            audio: assistantState.fillerAudio,
+            bytes: Buffer.from(assistantState.fillerAudio, "base64").length,
+            filler: assistantState.fillerName || "",
+            cached: true,
+          });
+        }
         let sound;
         try {
-          sound = await assistantFetch("/api/filler", { method: "POST", timeoutMs: 30000 });
+          sound = await assistantFetch("/api/filler", { method: "POST", timeoutMs: 60000 });
         } catch (error) {
           assistantState.lastError = error.message;
           return json(res, 503, { error: `Assistenten svarte ikke: ${error.message}` });
@@ -3628,11 +3642,13 @@ async function handle(req, res) {
         }
         const clip = Buffer.from(await sound.arrayBuffer());
         assistantTouch();
+        assistantState.fillerAudio = clip.toString("base64");
+        assistantState.fillerName = sound.headers.get("x-nimay-filler") || "";
         return json(res, 200, {
           ok: true,
-          audio: clip.toString("base64"),
+          audio: assistantState.fillerAudio,
           bytes: clip.length,
-          filler: sound.headers.get("x-nimay-filler") || "",
+          filler: assistantState.fillerName,
         });
       }
 
