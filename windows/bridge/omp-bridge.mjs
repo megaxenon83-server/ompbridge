@@ -752,8 +752,16 @@ function log(level, message) {
   logLines.push(line);
   if (logLines.length > LOG_LIMIT) logLines.shift();
   if (process.env.OMPCHAT_BRIDGE_QUIET === "1" && level === "debug") return;
-  // Skriver ikke til stdout for Ã¥ unngÃ¥ at bro-status forurenser OMP-terminalen.
-  // Loggen er fortsatt tilgjengelig via /api/diagnostics.
+  // Skriv ogsaa til fil slik at feil kan diagnostiseres i ettertid. Loggen holdes
+  // under noen hundre kB; den roteres naar den blir for stor.
+  try {
+    const file = path.join(HERE, "bridge.log");
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    if (stat && stat.size > 512 * 1024) fs.writeFileSync(file, "");
+    fs.appendFileSync(file, line + "\n");
+  } catch {
+    // skrivefeil skal ikke stoppe broen
+  }
 }
 
 function logFileTail(limit = 200) {

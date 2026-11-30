@@ -2166,6 +2166,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var assistantVoice by mutableStateOf("")
         private set
+    /**
+     * Modellen som svarer i talemodus. Sky-modellen er standard fordi den alltid
+     * passer i VRAM sammen med stemmen; lokale modeller kan velges.
+     */
+    var voiceModel by mutableStateOf("deepseek-flash")
+        private set
+    /** True naar samtalen faktisk bruker talemodellen. */
+    var assistantModelReady by mutableStateOf(false)
+        private set
+
+    fun setVoiceModel(model: org.json.JSONObject) {
+        voiceModel = model.optString("id").ifBlank { model.optString("name") }
+        chooseModel(model.optString("provider"), model.optString("id").ifBlank { voiceModel }, model.optString("name"))
+    }
+
+    private fun voiceTarget(): org.json.JSONObject? = models.firstOrNull {
+        it.optString("id").equals(voiceModel, true) || it.optString("name").contains(voiceModel, true)
+    }
+
+    /** Sjekker hvilken modell som faktisk svarer. Bytter ikke av seg selv. */
+    private suspend fun checkVoiceModel() {
+        if (models.isEmpty()) {
+            runCatching {
+                val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                val data = bridge.get("/api/models", mapOf("cwd" to cwd))
+                val array = data.optJSONArray("models")
+                models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }.onFailure { assistantNotice = "Kunne ikke hente modellisten: ${it.message}" }
+        }
+        if (models.isEmpty()) return
+        val target = voiceTarget()
+        assistantModelReady = target != null && activeModelName == target.optString("name")
+        if (target == null) assistantNotice = "Talemodellen «$voiceModel» finnes ikke i OMPs liste."
+    }
+
+    /** Bytter samtalen til talemodellen, og sier fra hvis det ikke gikk. */
+    fun switchVoiceModelNow() {
+        val target = voiceTarget() ?: run {
+            assistantNotice = "Finner ikke «$voiceModel» i modellisten."
+            return
+        }
+        viewModelScope.launch {
+            val name = target.optString("name")
+            chooseModel(target.optString("provider"), target.optString("id"), name)
+            delay(1500)
+            runCatching { refresh() }
+            delay(500)
+            assistantModelReady = activeModelName == name
+            if (!assistantModelReady) {
+                assistantNotice = "Byttet gikk ikke: står som «${activeModelName.ifBlank { "ingen" }}»."
+            }
+        }
+    }
 
     /** Avslutter talemodus. Alltid med bekreftelse, fordi modellene skal tilbake i VRAM. */
     fun requestExitVoiceMode() { assistantConfirmExit = true }
@@ -2211,6 +2264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
+            checkVoiceModel()
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()

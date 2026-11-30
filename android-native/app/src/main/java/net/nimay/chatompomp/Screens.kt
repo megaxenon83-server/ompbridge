@@ -897,7 +897,7 @@ fun VoiceOverlay(vm: AppViewModel) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
-                                t(" · Svar: ", " · Answer: ") + vm.activeModelName.ifBlank { t("velg modell", "choose model") },
+                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") },
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -908,6 +908,21 @@ fun VoiceOverlay(vm: AppViewModel) {
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { vm.requestExitVoiceMode() }) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"))
+                }
+            }
+            if (!vm.assistantModelReady) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    onClick = { vm.switchVoiceModelNow() },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                ) {
+                    Text(
+                        t("Bytt til ", "Switch to ") + vm.voiceModel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
                 }
             }
             if (vm.assistantUnloaded.isNotEmpty()) {
@@ -978,11 +993,11 @@ fun VoiceOverlay(vm: AppViewModel) {
                             val name = model.optString("name").ifBlank { model.optString("id") }
                             val provider = model.optString("provider")
                             val modelId = model.optString("modelId").ifBlank { name }
-                            val current = name == vm.activeModelName
+                            val current = model.optString("id").equals(vm.voiceModel, true) || name.contains(vm.voiceModel, true)
                             Row(
                                 Modifier.fillMaxWidth()
                                     .clickable {
-                                        vm.chooseModel(provider, modelId, name)
+                                        vm.setVoiceModel(model)
                                         showModels = false
                                     }
                                     .padding(horizontal = 18.dp, vertical = 12.dp),

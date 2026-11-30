@@ -230,7 +230,7 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
-                                t(" · Svar: ", " · Answer: ") + vm.voiceModel,
+                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") },
                             color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
                         )
                         Spacer(Modifier.width(4.dp))
@@ -240,6 +240,20 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                 Spacer(Modifier.weight(1f))
                 IconButton(onClick = { vm.requestExitVoiceMode() }, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"), tint = theme.muted, modifier = Modifier.size(16.dp))
+                }
+            }
+            if (!vm.assistantModelReady) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    onClick = { vm.switchVoiceModelNow() },
+                    shape = RoundedCornerShape(8.dp),
+                    color = theme.brand.copy(alpha = 0.15f),
+                ) {
+                    Text(
+                        t("Bytt til ", "Switch to ") + vm.voiceModel,
+                        color = theme.brand, fontSize = 11.5.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
                 }
             }
             if (vm.assistantUnloaded.isNotEmpty()) {

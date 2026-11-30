@@ -1471,8 +1471,15 @@ class ChatViewModel {
         startListening()
     }
 
-    /** Modellen som svarer i talemodus. 4B er valgt fordi den passer sammen med stemmen. */
-    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
+    /**
+     * Modellen som svarer i talemodus. Sky-modellen er standard fordi den alltid
+     * passer i VRAM sammen med stemmen; lokale modeller kan velges, men de maa
+     * da vaere smaa nok.
+     */
+    var voiceModel by mutableStateOf("deepseek-flash")
+        private set
+    /** True naar samtalen faktisk bruker talemodellen. */
+    var assistantModelReady by mutableStateOf(false)
         private set
 
     fun setVoiceModel(model: ModelInfo) {
@@ -1480,21 +1487,43 @@ class ChatViewModel {
         chooseModel(model)
     }
 
-    /** Sjekker at OMP faktisk bruker talemodellen for denne samtalen. */
-    private suspend fun ensureVoiceModel() {
+    /** Sjekker hvilken modell som faktisk svarer. Bytter ikke av seg selv. */
+    private suspend fun checkVoiceModel() {
         if (models.isEmpty()) {
             runCatching {
                 val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
                 val array = data.optJSONArray("models") ?: JSONArray()
                 models = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelInfo::from) }
+            }.onFailure { assistantNotice = "Kunne ikke hente modellisten: ${it.message}" }
+        }
+        if (models.isEmpty()) return
+        val target = voiceTarget()
+        assistantModelReady = target != null && activeModelName == target.name
+        if (target == null) {
+            assistantNotice = "Talemodellen «$voiceModel» finnes ikke i OMPs liste."
+        }
+    }
+
+    private fun voiceTarget(): ModelInfo? = models.firstOrNull {
+        it.id.equals(voiceModel, true) || it.name.contains(voiceModel, true)
+    }
+
+    /** Bytter samtalen til talemodellen, og sier fra hvis det ikke gikk. */
+    fun switchVoiceModelNow() {
+        val target = voiceTarget() ?: run {
+            assistantNotice = "Finner ikke «$voiceModel» i modellisten."
+            return
+        }
+        scope.launch {
+            chooseModel(target)
+            delay(1200)
+            refresh()
+            delay(400)
+            assistantModelReady = activeModelName == target.name
+            if (!assistantModelReady) {
+                assistantNotice = "Byttet gikk ikke: står som «${activeModelName.ifBlank { "ingen" }}»."
             }
         }
-        val target = models.firstOrNull {
-            it.id.equals(voiceModel, true) || it.name.contains(voiceModel, true)
-        } ?: return
-        if (activeModelName == target.name) return
-        chooseModel(target)
-        delay(600)
     }
 
     /** Avslutter talemodus. Alltid med bekreftelse, fordi modellene skal tilbake i VRAM. */
@@ -1531,7 +1560,7 @@ class ChatViewModel {
         scope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
-            ensureVoiceModel()
+            checkVoiceModel()
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantReady = reachable
