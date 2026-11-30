@@ -1477,7 +1477,7 @@ class ChatViewModel {
      * passer i VRAM sammen med stemmen; lokale modeller kan velges, men de maa
      * da vaere smaa nok.
      */
-    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
+    var voiceModel by mutableStateOf("")
         private set
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)
@@ -1530,12 +1530,46 @@ class ChatViewModel {
         }
     }
 
-    /** Bytter til sky-modellen og frigjoer samtidig VRAM. */
+    /** Bytter til en sky-modell og frigjoer samtidig VRAM. */
     fun switchToCloudVoiceModel() {
-        voiceModel = "deepseek-flash"
         lastContextWarn = 0
         assistantContextWarn = 0
-        switchVoiceModelSafely()
+        switchVoiceModelSafely(preferCloud = true)
+    }
+
+    private fun isLocalProvider(provider: String): Boolean =
+        provider.lowercase() in setOf("ollama", "llama.cpp", "llamacpp", "strata", "polystrata")
+
+    /** Fornuftig talemodell paa denne maskinen: helst en liten lokal, ellers sky. */
+    private fun defaultVoiceModel(): ModelInfo? {
+        val local = models.filter { isLocalProvider(it.provider) }
+        return local.firstOrNull { it.id.contains("4b", true) || it.name.contains("4b", true) }
+            ?: local.firstOrNull { !it.id.contains("20b", true) && !it.name.contains("20b", true) }
+            ?: models.firstOrNull { !isLocalProvider(it.provider) }
+    }
+
+    /** Venter til hun er ferdig for hun bytter - broen avviser bytte midt i en runde. */
+    fun switchVoiceModelSafely(preferCloud: Boolean = false) {
+        scope.launch {
+            if (models.isEmpty()) {
+                runCatching {
+                    val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
+                    val array = data.optJSONArray("models") ?: JSONArray()
+                    models = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelInfo::from) }
+                }
+            }
+            if (preferCloud) {
+                models.firstOrNull { !isLocalProvider(it.provider) }?.let { voiceModel = it.id }
+            } else if (voiceModel.isBlank() || voiceTarget() == null) {
+                defaultVoiceModel()?.let { voiceModel = it.id }
+            }
+            var waited = 0
+            while ((busy || stream.active) && waited < 600) {
+                delay(200)
+                waited += 1
+            }
+            switchVoiceModelNow()
+        }
     }
 
     fun setVoiceModel(model: ModelInfo) {
@@ -1553,6 +1587,9 @@ class ChatViewModel {
             }.onFailure { assistantNotice = "Kunne ikke hente modellisten: ${it.message}" }
         }
         if (models.isEmpty()) return
+        if (voiceModel.isBlank() || voiceTarget() == null) {
+            defaultVoiceModel()?.let { voiceModel = it.id }
+        }
         val target = voiceTarget()
         assistantModelReady = target != null && activeModelName == target.name
         if (target == null) {

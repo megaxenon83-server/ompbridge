@@ -420,7 +420,11 @@ async function switchManaged(targetModel, onProgress = () => {}) {
   if (target) {
     await startManagedServer(target, onProgress);
     if (target.modelMode) {
-      await lifecycle({ origin: new URL(target.healthUrl).origin, id: target.modelId,
+      // Last modellen som faktisk ble bedt om, ikke serverens pinnede modelId.
+      // Uten dette lastet et bytte til en annen Ollama-modell serverens
+      // standardmodell - paa alle maskiner, uansett hva brukeren valgte.
+      const requested = targetModel?.id || targetModel?.modelId || target.modelId;
+      await lifecycle({ origin: new URL(target.healthUrl).origin, id: requested,
         mode: target.modelMode, label: target.label || target.provider }, true, onProgress, false);
     }
   }

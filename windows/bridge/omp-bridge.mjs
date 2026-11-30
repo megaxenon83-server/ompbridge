@@ -753,15 +753,31 @@ function log(level, message) {
   if (logLines.length > LOG_LIMIT) logLines.shift();
   if (process.env.OMPCHAT_BRIDGE_QUIET === "1" && level === "debug") return;
   // Skriv ogsaa til fil slik at feil kan diagnostiseres i ettertid. Loggen holdes
-  // under noen hundre kB; den roteres naar den blir for stor.
+  // under noen hundre kB; den roteres naar den blir for stor. Katalogen kan vaere
+  // skrivebeskyttet (f.eks. Program Files), saa vi faller tilbake til temp.
   try {
-    const file = path.join(HERE, "bridge.log");
+    const file = logFilePath();
     const stat = fs.statSync(file, { throwIfNoEntry: false });
     if (stat && stat.size > 512 * 1024) fs.writeFileSync(file, "");
     fs.appendFileSync(file, line + "\n");
   } catch {
     // skrivefeil skal ikke stoppe broen
   }
+}
+
+let cachedLogFile;
+function logFilePath() {
+  if (cachedLogFile) return cachedLogFile;
+  const candidates = [path.join(HERE, "bridge.log"), path.join(os.tmpdir(), "omp-bridge.log")];
+  for (const candidate of candidates) {
+    try {
+      fs.appendFileSync(candidate, "");
+      cachedLogFile = candidate;
+      return candidate;
+    } catch { /* proev neste */ }
+  }
+  cachedLogFile = path.join(os.tmpdir(), "omp-bridge.log");
+  return cachedLogFile;
 }
 
 function logFileTail(limit = 200) {

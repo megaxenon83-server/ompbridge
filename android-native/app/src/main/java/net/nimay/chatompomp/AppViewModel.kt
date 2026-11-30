@@ -2171,7 +2171,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Modellen som svarer i talemodus. Sky-modellen er standard fordi den alltid
      * passer i VRAM sammen med stemmen; lokale modeller kan velges.
      */
-    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
+    var voiceModel by mutableStateOf("")
         private set
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)
@@ -2226,16 +2226,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Bytter til sky-modellen og frigjoer samtidig VRAM. */
+    /** Bytter til en sky-modell og frigjoer samtidig VRAM. */
     fun switchToCloudVoiceModel() {
-        voiceModel = "deepseek-flash"
         lastContextWarn = 0
         assistantContextWarn = 0
-        switchVoiceModelSafely()
+        switchVoiceModelSafely(preferCloud = true)
+    }
+
+    private fun isLocalProvider(provider: String): Boolean =
+        provider.lowercase() in setOf("ollama", "llama.cpp", "llamacpp", "strata", "polystrata")
+
+    /** Fornuftig talemodell paa denne maskinen: helst en liten lokal, ellers sky. */
+    private fun defaultVoiceModel(): org.json.JSONObject? {
+        val local = models.filter { isLocalProvider(it.optString("provider")) }
+        return local.firstOrNull {
+            it.optString("id").contains("4b", true) || it.optString("name").contains("4b", true)
+        } ?: local.firstOrNull {
+            !it.optString("id").contains("20b", true) && !it.optString("name").contains("20b", true)
+        } ?: models.firstOrNull { !isLocalProvider(it.optString("provider")) }
     }
 
     /** Venter til hun er ferdig for hun bytter - broen avviser bytte midt i en runde. */
-    fun switchVoiceModelSafely() {
+    fun switchVoiceModelSafely(preferCloud: Boolean = false) {
         viewModelScope.launch {
             if (models.isEmpty()) {
                 runCatching {
@@ -2244,6 +2256,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val array = data.optJSONArray("models")
                     models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 }
+            }
+            if (preferCloud) {
+                models.firstOrNull { !isLocalProvider(it.optString("provider")) }
+                    ?.let { voiceModel = it.optString("id").ifBlank { it.optString("name") } }
+            } else if (voiceModel.isBlank() || voiceTarget() == null) {
+                defaultVoiceModel()?.let { voiceModel = it.optString("id").ifBlank { it.optString("name") } }
             }
             var waited = 0
             while ((busy || stream.active) && waited < 600) {
@@ -2274,6 +2292,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }.onFailure { assistantNotice = "Kunne ikke hente modellisten: ${it.message}" }
         }
         if (models.isEmpty()) return
+        if (voiceModel.isBlank() || voiceTarget() == null) {
+            defaultVoiceModel()?.let { voiceModel = it.optString("id").ifBlank { it.optString("name") } }
+        }
         val target = voiceTarget()
         assistantModelReady = target != null && activeModelName == target.optString("name")
         if (target == null) assistantNotice = "Talemodellen «$voiceModel» finnes ikke i OMPs liste."
