@@ -2439,7 +2439,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
             // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
             viewModelScope.launch {
-                delay(60_000)
+                delay(180_000)
                 if (assistantPhase == AssistantPhase.Starting) {
                     assistantNotice = tr("Tale startet ikke. Prøv igjen.", "Voice did not start. Try again.")
                     phase(AssistantPhase.Idle)
@@ -2455,11 +2455,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 phase(AssistantPhase.Starting, tr("Lager en ny samtale …", "Creating a new chat …"))
                 newSession(cwd)
+                // OMP bruker 10-15 sekunder paa en ny samtale, saa vi venter
+                // lenge nok - foer ga vi opp etter fem og avbrøt hele starten.
                 var waited = 0
-                while (activeFile.isBlank() && waited < 50) {
+                while (activeFile.isBlank() && error.isBlank() && waited < 600) {
                     delay(100)
                     waited += 1
                 }
+                voiceTrace("samtale: fil=" + activeFile.isNotBlank() + " etter " + (waited / 10.0) + "s")
                 if (activeFile.isBlank()) {
                     assistantNotice = tr("Fikk ikke startet en samtale.", "Could not start a chat.")
                     phase(AssistantPhase.Idle)

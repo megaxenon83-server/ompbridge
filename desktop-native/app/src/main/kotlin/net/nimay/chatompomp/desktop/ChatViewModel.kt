@@ -1777,7 +1777,7 @@ class ChatViewModel {
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
             // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
             scope.launch {
-                delay(60_000)
+                delay(180_000)
                 if (assistantPhase == AssistantPhase.Starting) {
                     assistantNotice = "Tale startet ikke. Prøv igjen."
                     phase(AssistantPhase.Idle)
@@ -1793,13 +1793,16 @@ class ChatViewModel {
                 }
                 phase(AssistantPhase.Starting, "Lager en ny samtale …")
                 newSession(cwd)
+                // OMP bruker 10-15 sekunder paa en ny samtale, saa vi venter
+                // lenge nok - foer ga vi opp etter fem og avbrøt hele starten.
                 var waited = 0
-                while (activeFile.isBlank() && waited < 50) {
+                while (activeFile.isBlank() && error.isBlank() && waited < 600) {
                     delay(100)
                     waited += 1
                 }
+                voiceTrace("samtale: fil=${activeFile.isNotBlank()} etter ${waited / 10.0}s feil=${error}")
                 if (activeFile.isBlank()) {
-                    assistantNotice = "Fikk ikke startet en samtale."
+                    assistantNotice = error.ifBlank { "Fikk ikke startet en samtale." }
                     phase(AssistantPhase.Idle)
                     return@launch
                 }
