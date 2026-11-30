@@ -2374,6 +2374,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { bridge.post("/assistant/stop") } }
     }
 
+    /** Skriver et steg til logcat, saa feil kan finnes med adb logcat. */
+    private fun voiceTrace(step: String) {
+        android.util.Log.i("NimayVoice", step)
+    }
+
     private fun phase(next: AssistantPhase, text: String = "") {
         assistantPhase = next
         assistantStep = text
@@ -2393,10 +2398,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ett trykk: hun lytter. Hun sender selv naar du blir stille, og lytter igjen. */
     fun toggleAssistantMic() {
-        if (assistantListening) {
+        // En tidligere oekt kan ha etterlatt flagget paa uten at mikrofonen
+        // faktisk lyttet. Da skal trykket starte paa nytt, ikke avslutte.
+        val live = assistantListening && listenJob?.isActive == true
+        if (live) {
             finishUtterance(send = true)
             return
         }
+        assistantListening = false
         startListening()
     }
 
@@ -2415,7 +2424,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun startListening() {
         if (assistantListening) return
         viewModelScope.launch {
+            // Rydd all gammel tilstand for vi starter, saa en tidligere oekt
+            // ikke kan blokkere en ny.
+            listenJob?.cancel()
+            listenJob = null
+            partialJob?.cancel()
+            partialJob = null
+            bargeJob?.cancel()
+            bargeJob = null
+            assistantMic.cancel()
+            assistantListening = false
             assistantNotice = ""
+            voiceTrace("start: ryddet")
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
             // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
             viewModelScope.launch {
@@ -2450,6 +2470,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // provde aa laste talemodellen mens OMP-modellen fortsatt la i VRAM.
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
+            voiceTrace("assistant/start: reachable=" + reachable)
             assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()
             assistantUnloaded = runCatching {
                 val list = started?.optJSONArray("released") ?: org.json.JSONArray()
@@ -2471,6 +2492,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             assistantListening = true
+            voiceTrace("mic: lytter")
             voiceUntil = System.currentTimeMillis() + 120_000
             phase(AssistantPhase.Listening, tr("Lytter – bare snakk", "Listening – just speak"))
             listenJob = viewModelScope.launch { listenLoop() }

@@ -1484,8 +1484,12 @@ class ChatViewModel {
     var assistantConfirmExit by mutableStateOf(false)
         private set
 
-    private fun phase(next: AssistantPhase, step: String = "") {
-        assistantPhase = next
+    /** Skriver et steg til konsollen, saa feil kan finnes i loggen. */
+    private fun voiceTrace(step: String) {
+        println("[tale] " + java.time.LocalTime.now().withNano(0) + " " + step)
+    }
+
+    private fun phase(next: AssistantPhase, step: String = "") {        assistantPhase = next
         assistantStep = step
         // Overlegget skal bare ligge over appen naar en talesamtale faktisk
         // paagaar - ikke naar en vanlig chatmelding setter fasen til «Tenker».
@@ -1519,10 +1523,14 @@ class ChatViewModel {
      * sender selv naar du blir stille, svarer hoeyt og lytter igjen.
      */
     fun toggleAssistantMic() {
-        if (assistantListening) {
+        // En tidligere oekt kan ha etterlatt flagget paa uten at mikrofonen
+        // faktisk lyttet. Da skal trykket starte paa nytt, ikke avslutte.
+        val live = assistantListening && listeningJob?.isActive == true
+        if (live) {
             finishUtterance(send = true)
             return
         }
+        assistantListening = false
         startListening()
     }
 
@@ -1756,7 +1764,16 @@ class ChatViewModel {
     private fun startListening() {
         if (assistantListening) return
         scope.launch {
+            // Rydd all gammel tilstand for vi starter, saa en tidligere oekt
+            // ikke kan blokkere en ny.
+            listeningJob?.cancel()
+            listeningJob = null
+            partialJob?.cancel()
+            partialJob = null
+            assistantMic.cancel()
+            assistantListening = false
             assistantNotice = ""
+            voiceTrace("start: ryddet")
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
             // Sikkerhetsnett: blir starten staaende, skal appen aldri laase seg.
             scope.launch {
@@ -1791,6 +1808,7 @@ class ChatViewModel {
             // provde aa laste talemodellen mens OMP-modellen fortsatt la i VRAM.
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
+            voiceTrace("assistant/start: reachable=$reachable feil=${started?.optString("error").orEmpty()}")
             assistantReady = reachable
             assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()
             assistantUnloaded = runCatching {
@@ -1803,16 +1821,19 @@ class ChatViewModel {
             }.getOrElse { emptyList() }
             checkVoiceModel()
             ensureVoiceModelReady()
+            voiceTrace("modell: klar=${assistantModelReady} aktiv=${activeModelName.ifBlank { "ingen" }} valgt=$voiceModel")
             if (!reachable) {
                 assistantNotice = "Assistenten svarer ikke."
                 phase(AssistantPhase.Idle)
                 return@launch
             }
             if (!assistantMic.start()) {
+                voiceTrace("mic: startet IKKE")
                 assistantNotice = "Fant ingen mikrofon."
                 phase(AssistantPhase.Idle)
                 return@launch
             }
+            voiceTrace("mic: startet ok")
             assistantListening = true
             voiceUntil = System.currentTimeMillis() + 120_000
             phase(AssistantPhase.Listening, "Lytter – bare snakk")
