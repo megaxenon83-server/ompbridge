@@ -32,7 +32,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".native"
+            // Egen pakke, ikke bare egen etikett: da installeres utviklingsbygget
+            // som en helt ny app ved siden av den utgivte, uten oppdateringssporsmaal.
+            applicationIdSuffix = ".voice"
         }
         release {
             isMinifyEnabled = false
