@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -88,6 +89,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -204,6 +206,166 @@ fun CodexShell(
         ResizeHandles(controls)
         if (palette) {
             CommandOverlay(vm, onDismiss = { state.closePalette() }, onGo = { state.go(it) })
+        }
+        if (vm.assistantPhase != AssistantPhase.Idle) {
+            VoiceOverlay(vm)
+        }
+    }
+}
+
+/** Fullskjerms tale-modus: orb, live tekst og modellvelger. */
+@Composable
+private fun VoiceOverlay(vm: ChatViewModel) {
+    val theme = vm.theme
+    val level = vm.assistantLevel
+    var showModels by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxSize(), color = theme.background) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 28.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = { showModels = true },
+                    shape = RoundedCornerShape(999.dp),
+                    color = theme.raised,
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            t("Svarer med: ", "Answering with: ") + vm.activeModelName.ifBlank { t("velg modell", "choose model") },
+                            color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = theme.muted, modifier = Modifier.size(14.dp))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { vm.requestExitVoiceMode() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"), tint = theme.muted, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size((190 + level * 70).dp).clip(CircleShape)
+                        .background(theme.brand.copy(alpha = 0.10f + level * 0.22f)),
+                )
+                Box(
+                    Modifier.size(118.dp).clip(CircleShape)
+                        .background(theme.brand),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Mic, contentDescription = null, tint = theme.background, modifier = Modifier.size(42.dp))
+                }
+            }
+            Spacer(Modifier.height(26.dp))
+            Text(
+                vm.assistantStep.ifBlank { t("Klar", "Ready") },
+                color = theme.muted, fontSize = 13.sp,
+                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(18.dp))
+            val said = vm.draft.trim()
+            if (said.isNotBlank()) {
+                Text(
+                    said,
+                    color = theme.ink, fontSize = 19.sp, lineHeight = 26.sp,
+                    textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.requestExitVoiceMode() }) {
+                Text(t("Avslutt tale", "End voice"), color = theme.muted, fontSize = 12.5.sp)
+            }
+        }
+    }
+    if (showModels) {
+        VoiceModelPicker(vm, onDismiss = { showModels = false })
+    }
+    if (vm.assistantConfirmExit) {
+        VoiceExitDialog(vm)
+    }
+}
+
+/** Modellvelger inne i tale-modus - her er sky-modellene like tilgjengelige. */
+@Composable
+private fun VoiceModelPicker(vm: ChatViewModel, onDismiss: () -> Unit) {
+    val theme = vm.theme
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(shape = RoundedCornerShape(14.dp), color = theme.surface, modifier = Modifier.width(420.dp)) {
+            Column(Modifier.padding(vertical = 10.dp)) {
+                Text(
+                    t("Hva skal svare mens du snakker?", "What should answer while you speak?"),
+                    color = theme.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(vm.models) { model ->
+                        val current = model.name == vm.activeModelName
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    vm.chooseModel(model)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                model.name, color = if (current) theme.brand else theme.ink,
+                                fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                model.provider, color = theme.muted, fontSize = 10.5.sp, maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Bekreftelse naar du avslutter: hva som skjer med VRAM og hvilken modell som kommer tilbake. */
+@Composable
+private fun VoiceExitDialog(vm: ChatViewModel) {
+    val theme = vm.theme
+    Dialog(onDismissRequest = { vm.cancelExitVoiceMode() }) {
+        Surface(shape = RoundedCornerShape(14.dp), color = theme.surface) {
+            Column(Modifier.width(380.dp).padding(20.dp)) {
+                Text(
+                    t("Avslutte tale?", "End voice mode?"),
+                    color = theme.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(10.dp))
+                val model = vm.activeModelName.ifBlank { t("OMP-modellen", "the OMP model") }
+                Text(
+                    t(
+                        "Talemotoren lastes ut av VRAM. $model lastes inn igjen for OMP.",
+                        "The voice engine is unloaded from VRAM. $model is loaded again for OMP.",
+                    ),
+                    color = theme.muted, fontSize = 12.5.sp, lineHeight = 18.sp,
+                )
+                if (vm.assistantUnloaded.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        t("Lastet ut da du startet: ", "Unloaded when you started: ") + vm.assistantUnloaded.joinToString(", "),
+                        color = theme.muted.copy(alpha = 0.75f), fontSize = 11.sp, maxLines = 2,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { vm.cancelExitVoiceMode() }) {
+                        Text(t("Bli i tale", "Stay"), color = theme.muted, fontSize = 12.5.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(onClick = { vm.confirmExitVoiceMode() }, shape = RoundedCornerShape(8.dp), color = theme.brand) {
+                        Text(
+                            t("Avslutt", "End"), color = theme.background, fontSize = 12.5.sp,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }

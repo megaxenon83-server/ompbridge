@@ -1428,6 +1428,11 @@ class ChatViewModel {
         private set
     var assistantStep by mutableStateOf("")
         private set
+    /** Modellene broen lastet ut da talemodus startet - vises naar du avslutter. */
+    var assistantUnloaded by mutableStateOf<List<String>>(emptyList())
+        private set
+    var assistantConfirmExit by mutableStateOf(false)
+        private set
 
     private fun phase(next: AssistantPhase, step: String = "") {
         assistantPhase = next
@@ -1463,7 +1468,23 @@ class ChatViewModel {
         startListening()
     }
 
+    /** Avslutter talemodus. Alltid med bekreftelse, fordi modellene skal tilbake i VRAM. */
+    fun requestExitVoiceMode() {
+        assistantConfirmExit = true
+    }
+
+    fun cancelExitVoiceMode() {
+        assistantConfirmExit = false
+    }
+
+    fun confirmExitVoiceMode() {
+        assistantConfirmExit = false
+        stopAssistantConversation()
+        scope.launch { runCatching { bridge.post("/assistant/stop") } }
+    }
+
     fun stopAssistantConversation() {
+        assistantConfirmExit = false
         assistantListening = false
         listeningJob?.cancel()
         listeningJob = null
@@ -1484,6 +1505,14 @@ class ChatViewModel {
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantReady = reachable
+            assistantUnloaded = runCatching {
+                val list = started?.optJSONArray("released") ?: JSONArray()
+                (0 until list.length()).mapNotNull { index ->
+                    val item = list.optJSONObject(index) ?: return@mapNotNull null
+                    val model = item.optString("model").ifBlank { item.optString("engine") }
+                    model + if (item.optString("via") == "stop") " (stoppet)" else ""
+                }
+            }.getOrElse { emptyList() }
             if (!reachable) {
                 assistantNotice = "Assistenten svarer ikke."
                 phase(AssistantPhase.Idle)
