@@ -351,6 +351,7 @@ const ASSISTANT = {
   idleMinutes: Math.max(1, Number(CONFIG.assistant.idleMinutes) || 2),
   model: String(CONFIG.assistant.model || ""),
   numCtx: Math.max(16384, Number(CONFIG.assistant.numCtx) || 32768),
+  unloadVoiceOnIdle: CONFIG.assistant?.unloadVoiceOnIdle === true,
   startCommand: String(CONFIG.assistant.startCommand || ""),
 };
 const assistantState = { token: ASSISTANT.token, warmUntil: 0, lastUsed: 0, lastError: "", unloadedServers: [], wasRunning: [] };
@@ -395,10 +396,15 @@ async function endAssistantIdle() {
     assistantIdleTimer = null;
   }
   let unloaded = false;
-  try {
-    unloaded = (await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 })).ok;
-  } catch {
-    // motoren kan allerede ha sluppet modellen
+  // Stemmemodellen er 11-12 GB og bruker 2-3 minutter paa aa laste. Den skal
+  // ikke ut hver gang oekten tar pause - da blir hvert trykk en ny oppvarming.
+  // Det er språkmodellen som skal vike for OMP. Kan overstyres i config.
+  if (ASSISTANT.unloadVoiceOnIdle) {
+    try {
+      unloaded = (await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 })).ok;
+    } catch {
+      // motoren kan allerede ha sluppet modellen
+    }
   }
   const modelDropped = await unloadAssistantModel();
   const restarted = [];
@@ -429,9 +435,9 @@ function assistantHost() {
   try { return new URL(ASSISTANT.url).host; } catch { return ASSISTANT.url; }
 }
 
-async function assistantHealth() {
+async function assistantHealth(timeoutMs = 1500) {
   try {
-    const res = await fetch(ASSISTANT.url + "/api/health", { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(ASSISTANT.url + "/api/health", { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return { reachable: false, error: `HTTP ${res.status}` };
     const data = await res.json();
     return { reachable: true, ...data };
@@ -618,7 +624,9 @@ async function releaseAllVram() {
 
 /** Starter talemotoren hvis den ikke svarer, og venter til den er oppe. */
 async function ensureAssistantEngine() {
-  const health = await assistantHealth();
+  // Forste helsesjekk taalmodig: talemotoren bruker minutter paa aa laste
+  // stemmemodellen forste gang, og svarer ikke mens den holder paa.
+  const health = await assistantHealth(20000);
   if (health.reachable) return { started: false, health };
   if (!ASSISTANT.startCommand) return { started: false, health };
   try {
@@ -628,12 +636,12 @@ async function ensureAssistantEngine() {
   } catch (error) {
     return { started: false, health, error: error.message };
   }
-  for (let i = 0; i < 40; i += 1) {
-    await new Promise((done) => setTimeout(done, 1500));
-    const next = await assistantHealth();
+  for (let i = 0; i < 60; i += 1) {
+    await new Promise((done) => setTimeout(done, 2000));
+    const next = await assistantHealth(20000);
     if (next.reachable) return { started: true, health: next };
   }
-  return { started: false, health: await assistantHealth() };
+  return { started: false, health: await assistantHealth(20000) };
 }
 
 /**
