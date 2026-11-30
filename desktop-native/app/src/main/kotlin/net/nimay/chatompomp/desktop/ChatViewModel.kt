@@ -1476,7 +1476,7 @@ class ChatViewModel {
      * passer i VRAM sammen med stemmen; lokale modeller kan velges, men de maa
      * da vaere smaa nok.
      */
-    var voiceModel by mutableStateOf("deepseek-flash")
+    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
         private set
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)

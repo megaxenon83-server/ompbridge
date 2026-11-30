@@ -4548,8 +4548,14 @@ async function handle(req, res) {
           previous = runtime.state?.model;
           const model = await runtime.rpc("set_model", { provider: body.provider, modelId: body.modelId }, 60000);
           await runtime.refreshState();
-          const prepared = await prepareChatModel(runtime, runtime.state?.model || model, { selection: true });
-          return json(res, 200, { model: publicModel(runtime.state?.model || model),
+          // Forbered den modellen vi faktisk valgte. runtime.state kan henge etter
+          // ett oeyeblikk, og da lastet vi den forrige modellen (gpt-oss) mens
+          // svaret sa at byttet var gjort.
+          const active = candidate
+            || (runtime.state?.model && runtime.state.model.id === body.modelId ? runtime.state.model : null)
+            || model;
+          const prepared = await prepareChatModel(runtime, active, { selection: true });
+          return json(res, 200, { model: publicModel(active),
             memorySwitched: prepared?.memorySwitched !== false });
         } catch (error) {
           if (previous) {

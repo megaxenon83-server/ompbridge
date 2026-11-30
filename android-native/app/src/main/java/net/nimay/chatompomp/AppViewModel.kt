@@ -2170,7 +2170,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Modellen som svarer i talemodus. Sky-modellen er standard fordi den alltid
      * passer i VRAM sammen med stemmen; lokale modeller kan velges.
      */
-    var voiceModel by mutableStateOf("deepseek-flash")
+    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
         private set
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)
