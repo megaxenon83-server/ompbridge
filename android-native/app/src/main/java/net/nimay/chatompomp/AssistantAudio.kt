@@ -216,8 +216,12 @@ object AssistantAudio {
     /** Spiller en 16-bit WAV. onDone kalles naar den er ferdig eller stoppet. */
     fun play(wav: ByteArray, onDone: () -> Unit = {}) {
         stopPlayback()
-        val pcm = pcmOf(wav) ?: run { onDone(); return }
+        val pcm = pcmOf(wav) ?: run {
+            android.util.Log.w("NimayAudio", "fant ingen data-chunk i WAV")
+            onDone(); return
+        }
         val rate = rateOf(wav) ?: TARGET_RATE
+        android.util.Log.i("NimayAudio", "spiller " + pcm.size + " byte ved " + rate + " Hz")
         playing = true
         Thread {
             var player: AudioTrack? = null
@@ -241,17 +245,32 @@ object AssistantAudio {
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
                 track = player
+                android.util.Log.i("NimayAudio", "track state=" + player.state + " buffer=" + size)
                 player.play()
                 var offset = 0
                 val chunk = 4096
                 while (playing && offset < pcm.size) {
                     val written = player.write(pcm, offset, minOf(chunk, pcm.size - offset))
-                    if (written <= 0) break
+                    if (written <= 0) {
+                        android.util.Log.e("NimayAudio", "write returnerte " + written)
+                        break
+                    }
                     offset += written
                 }
+                android.util.Log.i("NimayAudio", "skrev " + offset + " av " + pcm.size + " byte")
+                // AudioTrack godtar alle dataene umiddelbart. Uten denne ventingen
+                // trodde appen at hun var ferdig mens lyden fortsatt laa i bufferen,
+                // og neste avspilling stoppet den for den ble hoert.
+                val frames = pcm.size / 2
+                val frist = System.currentTimeMillis() + (frames * 1000L / rate) + 4000
+                while (playing && player.playbackHeadPosition < frames &&
+                    System.currentTimeMillis() < frist) {
+                    Thread.sleep(25)
+                }
+                android.util.Log.i("NimayAudio", "spilt " + player.playbackHeadPosition + " av " + frames + " frames")
                 try { player.stop() } catch (_: Exception) {}
-            } catch (_: Exception) {
-                // enheten var opptatt - hun tier heller enn aa krasje
+            } catch (e: Exception) {
+                android.util.Log.e("NimayAudio", "avspilling feilet: " + e)
             } finally {
                 try { player?.release() } catch (_: Exception) {}
                 track = null

@@ -2694,7 +2694,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     kanal.close()
                 }
             }
-            watchForBargeIn()
+            // Halv-dupleks: mikrofonen hoerer hennes egen stemme gjennom
+            // hoyttaleren og avbryter forste ord. Hun snakker ferdig; du
+            // stopper henne ved aa trykke paa mikrofonen.
+            // watchForBargeIn()
             try {
                 for (wav in kanal) playAndWait(wav)
             } catch (_: Exception) {

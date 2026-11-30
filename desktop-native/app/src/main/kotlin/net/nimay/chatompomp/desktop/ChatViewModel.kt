@@ -2008,7 +2008,8 @@ class ChatViewModel {
                     kanal.close()
                 }
             }
-            watchForBargeIn()
+            // Halv-dupleks paa hoyttaler: se kommentar i Android-versjonen.
+            // watchForBargeIn()
             try {
                 for (wav in kanal) playAndWait(wav)
             } catch (_: Exception) {
