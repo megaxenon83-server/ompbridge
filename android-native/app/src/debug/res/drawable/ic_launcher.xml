@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Egne ikon for utviklingsbygget, saa det er lett aa skille fra den utgitte appen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#0F766E" android:pathData="M10,0H38Q48,0 48,10V38Q48,48 38,48H10Q0,48 0,38V10Q0,0 10,0Z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M20,14a4,4 0 0 1 8,0v10a4,4 0 0 1 -8,0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M22,30h4v4h-4z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M17,36h14v3h-14z" />
+    <path android:fillColor="#00000000" android:strokeColor="#5EEAD4" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:pathData="M13,21a11,11 0 0 0 22,0" />
+</vector>
