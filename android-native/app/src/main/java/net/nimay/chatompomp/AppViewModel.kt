@@ -2264,6 +2264,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
+            // Tale skal virke uten at du først har åpnet en samtale.
+            if (activeFile.isBlank()) {
+                val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                if (cwd.isBlank()) {
+                    assistantNotice = tr("Fant ingen prosjekter å starte samtalen i.", "No projects to start a chat in.")
+                    phase(AssistantPhase.Idle)
+                    return@launch
+                }
+                phase(AssistantPhase.Starting, tr("Lager en ny samtale …", "Creating a new chat …"))
+                newSession(cwd)
+                var waited = 0
+                while (activeFile.isBlank() && waited < 50) {
+                    delay(100)
+                    waited += 1
+                }
+                if (activeFile.isBlank()) {
+                    assistantNotice = tr("Fikk ikke startet en samtale.", "Could not start a chat.")
+                    phase(AssistantPhase.Idle)
+                    return@launch
+                }
+            }
             checkVoiceModel()
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true

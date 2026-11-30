@@ -1560,6 +1560,27 @@ class ChatViewModel {
         scope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
+            // Tale skal virke uten at du først har åpnet en samtale.
+            if (activeFile.isBlank()) {
+                val cwd = sessions.firstOrNull()?.cwd.orEmpty()
+                if (cwd.isBlank()) {
+                    assistantNotice = "Fant ingen prosjekter å starte samtalen i."
+                    phase(AssistantPhase.Idle)
+                    return@launch
+                }
+                phase(AssistantPhase.Starting, "Lager en ny samtale …")
+                newSession(cwd)
+                var waited = 0
+                while (activeFile.isBlank() && waited < 50) {
+                    delay(100)
+                    waited += 1
+                }
+                if (activeFile.isBlank()) {
+                    assistantNotice = "Fikk ikke startet en samtale."
+                    phase(AssistantPhase.Idle)
+                    return@launch
+                }
+            }
             checkVoiceModel()
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
