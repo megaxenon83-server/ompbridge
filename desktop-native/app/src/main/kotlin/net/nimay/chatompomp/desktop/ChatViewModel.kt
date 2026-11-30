@@ -1859,6 +1859,7 @@ class ChatViewModel {
      * motor og modell paa nytt. Brukes etter hvert svar.
      */
     private fun beginListening() {
+        voiceTrace("lytter igjen")
         if (assistantListening) return
         if (!assistantOverlay) return
         if (!assistantMic.start()) {
@@ -1933,6 +1934,7 @@ class ChatViewModel {
         partialJob = null
         partialBusy = false
         val wav = assistantMic.stop()
+        voiceTrace("lytt: ${wav.size} byte")
         assistantLevel = 0f
         if (wav.size < 4000) {
             assistantNotice = "Hørte ikke noe – prøv igjen."
@@ -1952,6 +1954,7 @@ class ChatViewModel {
                 if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 return@launch
             }
+            voiceTrace("tekst: ${text.length} tegn")
             updateDraft(text)
             if (send) send(text) else phase(AssistantPhase.Idle)
         }
@@ -1964,6 +1967,7 @@ class ChatViewModel {
         // Aldri les opp brukerens egen tekst - da hoeres det ut som ekko.
         val lastUser = messages.lastOrNull { it.role == "user" }?.text?.trim()
         if (lastUser != null && clean == lastUser) return
+        voiceTrace("les opp: ${clean.length} tegn")
         scope.launch {
             phase(AssistantPhase.Thinking, "Lager lyd …")
             runCatching {

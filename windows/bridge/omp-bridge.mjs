@@ -3784,6 +3784,7 @@ async function handle(req, res) {
         }
         const audio = Buffer.from(await spoken.arrayBuffer());
         assistantTouch();
+        log("info", `Opplesing: ${text.length} tegn -> ${Math.round(audio.length / 1024)} kB paa ${Date.now() - started} ms`);
         // Nimay svarer med WAV uten X-Sample-Rate paa denne ruten; les den fra
         // headeren saa klienten slipper aa tolke WAV selv.
         const rate = audio.length > 28 && audio.toString("ascii", 0, 4) === "RIFF"
@@ -3824,6 +3825,9 @@ async function handle(req, res) {
         }
         const data = await heard.json().catch(() => ({}));
         assistantTouch();
+        const heardText = String(data.text ?? data.tekst ?? "");
+        log("info", `Talelyd: ${Math.round(Buffer.from(raw, "base64").length / 1024)} kB inn, ` +
+          `${heardText.length} tegn ut paa ${Date.now() - started} ms: «${heardText.slice(0, 80)}»`);
         // Nimay bruker norsk nokkel ("tekst"). Broen eksponerer "text" slik
         // resten av API-et gjoer, og beholder originalen i tillegg.
         return json(res, 200, {

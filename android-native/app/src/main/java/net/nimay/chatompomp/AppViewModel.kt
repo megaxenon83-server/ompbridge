@@ -2546,6 +2546,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * modell paa nytt. Brukes etter hvert svar.
      */
     private fun beginListening() {
+        voiceTrace("lytter igjen")
         if (assistantListening || !assistantOverlay) return
         if (!assistantMic.start()) {
             assistantNotice = tr("Mistet mikrofonen.", "Lost the microphone.")
@@ -2615,6 +2616,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         partialJob?.cancel(); partialJob = null
         partialBusy = false
         val wav = assistantMic.stop()
+        voiceTrace("lytt: " + wav.size + " byte")
         assistantLevel = 0f
         if (wav.size < 4000) {
             assistantNotice = tr("Hørte ikke noe – prøv igjen.", "I did not hear anything – try again.")
@@ -2635,6 +2637,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (assistantOverlay) beginListening() else phase(AssistantPhase.Idle)
                 return@launch
             }
+            voiceTrace("tekst: " + text.length + " tegn")
             updateDraft(text)
             if (send) send(text) else phase(AssistantPhase.Idle)
         }
@@ -2646,6 +2649,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (clean.isBlank()) return
         val lastUser = messages.lastOrNull { it.role == "user" }?.text?.trim()
         if (lastUser != null && clean == lastUser) return
+        voiceTrace("les opp: " + clean.length + " tegn")
         viewModelScope.launch {
             phase(AssistantPhase.Thinking, tr("Lager lyd …", "Making audio …"))
             runCatching {
