@@ -641,6 +641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     contextTokens = usage.optInt("tokens", 0)
                     val window = usage.optInt("contextWindow", 0)
                     if (window > 0) contextWindow = window
+                    maybeWarnContext()
                 }
                 val model = state.optJSONObject("model")
                 val provider = model?.optString("provider").orEmpty()
@@ -2175,6 +2176,83 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)
         private set
+    /** Satt naar konteksten er stor nok til at hun har sagt fra: 75 eller 90. */
+    var assistantContextWarn by mutableStateOf(0)
+        private set
+
+    private var lastContextWarn = 0
+
+    val assistantContextPercent: Int
+        get() = if (contextWindow > 0) (contextTokens * 100 / contextWindow) else 0
+
+    /** Sier fra naar konteksten blir stor, men bare én gang per terskel. */
+    private fun maybeWarnContext() {
+        if (!isVoiceMode()) return
+        val percent = assistantContextPercent
+        val threshold = when {
+            percent >= 90 -> 90
+            percent >= 75 -> 75
+            else -> 0
+        }
+        if (threshold == 0 || threshold <= lastContextWarn) return
+        lastContextWarn = threshold
+        assistantContextWarn = threshold
+        speakAssistant(
+            if (threshold >= 90) {
+                tr("Konteksten er nesten full. Start en ny talesamtale, eller bytt til en sky-modell.",
+                   "The context is almost full. Start a new voice chat, or switch to a cloud model.")
+            } else {
+                tr("Konteksten begynner å bli full. Vil du starte en ny talesamtale, eller bytte til en sky-modell?",
+                   "The context is getting full. Start a new voice chat, or switch to a cloud model?")
+            },
+        )
+    }
+
+    /** Ny samtale uten aa forlate talemodus. */
+    fun startNewVoiceChat() {
+        val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+        if (cwd.isBlank()) return
+        lastContextWarn = 0
+        assistantContextWarn = 0
+        newSession(cwd)
+        voiceUntil = System.currentTimeMillis() + 120_000
+        viewModelScope.launch {
+            var waited = 0
+            while (activeFile.isBlank() && waited < 50) {
+                delay(100)
+                waited += 1
+            }
+            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) startListening()
+        }
+    }
+
+    /** Bytter til sky-modellen og frigjoer samtidig VRAM. */
+    fun switchToCloudVoiceModel() {
+        voiceModel = "deepseek-flash"
+        lastContextWarn = 0
+        assistantContextWarn = 0
+        switchVoiceModelSafely()
+    }
+
+    /** Venter til hun er ferdig for hun bytter - broen avviser bytte midt i en runde. */
+    fun switchVoiceModelSafely() {
+        viewModelScope.launch {
+            if (models.isEmpty()) {
+                runCatching {
+                    val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                    val data = bridge.get("/api/models", mapOf("cwd" to cwd))
+                    val array = data.optJSONArray("models")
+                    models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                }
+            }
+            var waited = 0
+            while ((busy || stream.active) && waited < 600) {
+                delay(200)
+                waited += 1
+            }
+            switchVoiceModelNow()
+        }
+    }
 
     fun setVoiceModel(model: org.json.JSONObject) {
         voiceModel = model.optString("id").ifBlank { model.optString("name") }

@@ -486,6 +486,7 @@ class ChatViewModel {
             contextTokens = usage.optInt("tokens", 0)
             val window = usage.optInt("contextWindow", 0)
             if (window > 0) contextWindow = window
+            maybeWarnContext()
         }
         state.optJSONObject("model")?.let { model ->
             val provider = model.optString("provider")
@@ -1481,6 +1482,61 @@ class ChatViewModel {
     /** True naar samtalen faktisk bruker talemodellen. */
     var assistantModelReady by mutableStateOf(false)
         private set
+    /** Satt naar konteksten er stor nok til at hun har sagt fra: 75 eller 90. */
+    var assistantContextWarn by mutableStateOf(0)
+        private set
+
+    private var lastContextWarn = 0
+
+    val assistantContextPercent: Int
+        get() = if (contextWindow > 0) (contextTokens * 100 / contextWindow) else 0
+
+    /** Sier fra naar konteksten blir stor, men bare én gang per terskel. */
+    private fun maybeWarnContext() {
+        if (!isVoiceMode()) return
+        val percent = assistantContextPercent
+        val threshold = when {
+            percent >= 90 -> 90
+            percent >= 75 -> 75
+            else -> 0
+        }
+        if (threshold == 0 || threshold <= lastContextWarn) return
+        lastContextWarn = threshold
+        assistantContextWarn = threshold
+        speakAssistant(
+            if (threshold >= 90) {
+                "Konteksten er nesten full. Start en ny talesamtale, eller bytt til en sky-modell."
+            } else {
+                "Konteksten begynner å bli full. Vil du starte en ny talesamtale, eller bytte til en sky-modell?"
+            },
+        )
+    }
+
+    /** Ny samtale uten aa forlate talemodus. */
+    fun startNewVoiceChat() {
+        val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+        if (cwd.isBlank()) return
+        lastContextWarn = 0
+        assistantContextWarn = 0
+        newSession(cwd)
+        voiceUntil = System.currentTimeMillis() + 120_000
+        scope.launch {
+            var waited = 0
+            while (activeFile.isBlank() && waited < 50) {
+                delay(100)
+                waited += 1
+            }
+            if (!assistantListening && assistantPhase != AssistantPhase.Speaking) startListening()
+        }
+    }
+
+    /** Bytter til sky-modellen og frigjoer samtidig VRAM. */
+    fun switchToCloudVoiceModel() {
+        voiceModel = "deepseek-flash"
+        lastContextWarn = 0
+        assistantContextWarn = 0
+        switchVoiceModelSafely()
+    }
 
     fun setVoiceModel(model: ModelInfo) {
         voiceModel = model.id
@@ -1509,6 +1565,25 @@ class ChatViewModel {
     }
 
     /** Bytter samtalen til talemodellen, og sier fra hvis det ikke gikk. */
+    /** Som switchVoiceModelNow, men venter til hun er ferdig og henter listen om den mangler. */
+    fun switchVoiceModelSafely() {
+        scope.launch {
+            if (models.isEmpty()) {
+                runCatching {
+                    val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
+                    val array = data.optJSONArray("models") ?: JSONArray()
+                    models = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelInfo::from) }
+                }
+            }
+            var waited = 0
+            while ((busy || stream.active) && waited < 600) {
+                delay(200)
+                waited += 1
+            }
+            switchVoiceModelNow()
+        }
+    }
+
     fun switchVoiceModelNow() {
         val target = voiceTarget() ?: run {
             assistantNotice = "Finner ikke «$voiceModel» i modellisten."

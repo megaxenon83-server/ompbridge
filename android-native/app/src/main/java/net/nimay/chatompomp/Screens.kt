@@ -897,7 +897,8 @@ fun VoiceOverlay(vm: AppViewModel) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
-                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") },
+                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") } +
+                                " · " + vm.assistantContextPercent + " %",
                             style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -910,10 +911,40 @@ fun VoiceOverlay(vm: AppViewModel) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"))
                 }
             }
+            if (vm.assistantContextWarn >= 75) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { vm.startNewVoiceChat() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                    ) {
+                        Text(
+                            t("Ny samtale", "New chat"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { vm.switchToCloudVoiceModel() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Text(
+                            t("Bytt til sky", "Switch to cloud"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
             if (!vm.assistantModelReady) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    onClick = { vm.switchVoiceModelNow() },
+                    onClick = { vm.switchVoiceModelSafely() },
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                 ) {

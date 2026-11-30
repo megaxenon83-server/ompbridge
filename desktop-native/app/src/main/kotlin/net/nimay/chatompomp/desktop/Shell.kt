@@ -230,7 +230,8 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
-                                t(" · Modell: ", " · Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") },
+                                t(" Â· Modell: ", " Â· Model: ") + vm.activeModelName.ifBlank { t("ingen", "none") } +
+                                " Â· " + vm.assistantContextPercent + " %",
                             color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
                         )
                         Spacer(Modifier.width(4.dp))
@@ -242,10 +243,38 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"), tint = theme.muted, modifier = Modifier.size(16.dp))
                 }
             }
+            if (vm.assistantContextWarn >= 75) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = { vm.startNewVoiceChat() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = theme.brand.copy(alpha = 0.15f),
+                    ) {
+                        Text(
+                            t("Ny samtale", "New chat"),
+                            color = theme.brand, fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        onClick = { vm.switchToCloudVoiceModel() },
+                        shape = RoundedCornerShape(8.dp),
+                        color = theme.raised,
+                    ) {
+                        Text(
+                            t("Bytt til sky", "Switch to cloud"),
+                            color = theme.muted, fontSize = 11.5.sp,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
             if (!vm.assistantModelReady) {
                 Spacer(Modifier.height(10.dp))
                 Surface(
-                    onClick = { vm.switchVoiceModelNow() },
+                    onClick = { vm.switchVoiceModelSafely() },
                     shape = RoundedCornerShape(8.dp),
                     color = theme.brand.copy(alpha = 0.15f),
                 ) {
@@ -518,7 +547,7 @@ private fun CodexSidebar(
         ) {
             Icon(Icons.Filled.Search, contentDescription = null, tint = theme.muted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text(t("Søk eller hopp til …", "Search or jump to …"), color = theme.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+            Text(t("Søk eller hopp til â€¦", "Search or jump to â€¦"), color = theme.muted, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
             Text("Ctrl+K", color = theme.muted.copy(alpha = 0.55f), fontSize = 10.sp)
         }
 
@@ -740,7 +769,7 @@ private fun CodexTopBar(
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         if (project.isNotBlank()) {
-            Text("  ·  " + project, color = theme.muted, fontSize = 12.sp, maxLines = 1)
+            Text("  Â·  " + project, color = theme.muted, fontSize = 12.sp, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         IconButton(onClick = onPalette, modifier = Modifier.size(28.dp)) {
@@ -779,7 +808,7 @@ private fun ModelChip(vm: ChatViewModel, onOpen: () -> Unit) {
             Spacer(Modifier.width(7.dp))
             Text(label, color = theme.ink, fontSize = 12.sp, maxLines = 1)
             if (effort.isNotBlank()) {
-                Text(" · $effort", color = theme.muted, fontSize = 11.5.sp, maxLines = 1)
+                Text(" Â· $effort", color = theme.muted, fontSize = 11.5.sp, maxLines = 1)
             }
             Spacer(Modifier.width(4.dp))
             Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = theme.muted, modifier = Modifier.size(14.dp))
@@ -963,7 +992,7 @@ private fun MessageEntry(vm: ChatViewModel, entry: Entry) {
                         Text(timeLabel(entry.timestamp), color = theme.muted, fontSize = 10.5.sp)
                     }
                 }
-                if (entry.streaming) Text("▍", color = theme.brand, fontSize = 13.sp)
+                if (entry.streaming) Text("â–", color = theme.brand, fontSize = 13.sp)
             }
 
             if (entry.timestamp > 0) {
@@ -997,7 +1026,7 @@ private fun ReasoningCard(theme: ThemeSpec, entry: Entry) {
             Box(Modifier.size(5.dp).clip(CircleShape).background(theme.brand.copy(alpha = 0.8f)))
             Spacer(Modifier.width(8.dp))
             Text(
-                if (entry.streaming) t("Tenker …", "Thinking …") else t("Tenkte", "Thought"),
+                if (entry.streaming) t("Tenker â€¦", "Thinking â€¦") else t("Tenkte", "Thought"),
                 color = theme.muted,
                 fontSize = 11.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -1120,7 +1149,7 @@ private fun ToolBlockLabel(text: String, theme: ThemeSpec) {
 /** Monospace output in its own well, capped in height so a long build log cannot swallow the chat. */
 @Composable
 private fun ToolBlock(text: String, theme: ThemeSpec) {
-    val shown = if (text.length > 40_000) text.take(40_000) + "\n…" else text
+    val shown = if (text.length > 40_000) text.take(40_000) + "\nâ€¦" else text
     Box(
         Modifier.fillMaxWidth().heightIn(max = 260.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -1317,7 +1346,7 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Box(Modifier.fillMaxWidth().heightIn(min = 24.dp, max = 160.dp)) {
                         if (vm.draft.isBlank()) {
-                            Text(t("Skriv en oppgave …", "Write a task …"), color = theme.muted, fontSize = 14.sp)
+                            Text(t("Skriv en oppgave â€¦", "Write a task â€¦"), color = theme.muted, fontSize = 14.sp)
                         }
                         BasicTextField(
                             value = vm.draft,
@@ -1347,7 +1376,7 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                                     color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
                                 )
                                 if (vm.thinkingLevel.isNotBlank()) {
-                                    Text(" · " + vm.thinkingLabel(vm.thinkingLevel), color = theme.muted, fontSize = 11.5.sp)
+                                    Text(" Â· " + vm.thinkingLabel(vm.thinkingLevel), color = theme.muted, fontSize = 11.5.sp)
                                 }
                                 Spacer(Modifier.width(4.dp))
                                 Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = theme.muted, modifier = Modifier.size(13.dp))
@@ -1463,14 +1492,14 @@ private fun CodexStatusLine(vm: ChatViewModel) {
     val rate = vm.stream.tokensPerSecond
     val context = buildString {
         if (vm.activeModelName.isNotBlank()) append(vm.activeModelName)
-        if (rate > 0) { if (isNotEmpty()) append(" · "); append("${rate.toInt()} tok/s") }
+        if (rate > 0) { if (isNotEmpty()) append(" Â· "); append("${rate.toInt()} tok/s") }
         if (vm.contextTokens > 0) {
-            if (isNotEmpty()) append(" · ")
+            if (isNotEmpty()) append(" Â· ")
             append(formatTokenCount(vm.contextTokens))
             if (vm.contextWindow > 0) append(" / " + formatTokenCount(vm.contextWindow))
             append(" tok")
         }
-        if (vm.busy && vm.stream.phase.isNotBlank()) { if (isNotEmpty()) append(" · "); append(vm.stream.phase) }
+        if (vm.busy && vm.stream.phase.isNotBlank()) { if (isNotEmpty()) append(" Â· "); append(vm.stream.phase) }
     }
     val window = vm.contextWindow
     val tokens = vm.contextTokens
@@ -1549,7 +1578,7 @@ private fun CommandOverlay(vm: ChatViewModel, onDismiss: () -> Unit, onGo: (Stri
                         cursorBrush = SolidColor(theme.brand),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                         decorationBox = { inner ->
-                            if (query.isBlank()) Text(t("Søk eller hopp til …", "Search or jump to …"), color = theme.muted, fontSize = 14.sp)
+                            if (query.isBlank()) Text(t("Søk eller hopp til â€¦", "Search or jump to â€¦"), color = theme.muted, fontSize = 14.sp)
                             inner()
                         },
                     )
