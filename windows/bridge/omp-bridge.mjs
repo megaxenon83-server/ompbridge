@@ -565,7 +565,21 @@ async function releaseVoiceEngine(reason) {
   return freed == null || freed >= 800;
 }
 
-/** Finner prosess-id som lytter paa porten i en URL. */
+/**
+ * Soerger for at talemotoren svarer for vi videresender et tale-kall.
+ * Den kan ha blitt stoppet for aa gi OMP plass til spraakmodellen, og da
+ * feiler transkribering og opplesing i stillhet - appen faar tomt svar og gaar
+ * tilbake til «Lytter» uten at noe skjedde.
+ */
+async function ensureAssistantAwake() {
+  const health = await assistantHealth(4000);
+  if (health.reachable) return health;
+  log("info", "Talemotoren svarer ikke - starter den");
+  const engine = await ensureAssistantEngine();
+  return engine.health;
+}
+
+/** Total VRAM i MiB, eller null hvis den ikke kan leses. */
 function pidOnPort(url) {
   try {
     const port = Number(new URL(url).port || 80);
@@ -3744,6 +3758,7 @@ async function handle(req, res) {
       }
 
       case "POST /assistant/say": {
+        await ensureAssistantAwake();
         const body = await readBody(req, 4 * 1024 * 1024);
         const text = String(body.text || "").trim();
         if (!text) return json(res, 400, { error: "Mangler text" });
@@ -3785,6 +3800,7 @@ async function handle(req, res) {
       }
 
       case "POST /assistant/transcribe": {
+        await ensureAssistantAwake();
         const body = await readBody(req, 32 * 1024 * 1024);
         const raw = String(body.audio || "").replace(/^data:[^;]+;base64,/, "");
         if (!raw) return json(res, 400, { error: "Mangler audio (base64 WAV)" });
