@@ -396,10 +396,19 @@ async function endAssistantIdle() {
     assistantIdleTimer = null;
   }
   let unloaded = false;
-  // Stemmemodellen er 11-12 GB og bruker 2-3 minutter paa aa laste. Den skal
-  // ikke ut hver gang oekten tar pause - da blir hvert trykk en ny oppvarming.
-  // Det er språkmodellen som skal vike for OMP. Kan overstyres i config.
-  if (ASSISTANT.unloadVoiceOnIdle) {
+  // Stemmemodellen er 11-12 GB og bruker 2-3 minutter paa aa laste, saa vi vil
+  // beholde den. Men OMP skal faa modellen sin tilbake - er det ikke plass til
+  // begge, slipper vi stemmen heller enn aa la OMP gaa tom for VRAM.
+  let keepVoice = !ASSISTANT.unloadVoiceOnIdle;
+  if (keepVoice) {
+    const used = await gpuUsedMbAny();
+    const total = gpuTotalMbFast();
+    if (used != null && total != null && total - used < 8000) {
+      keepVoice = false;
+      log("info", `Slipper stemmemodellen: OMP trenger plassen (${total - used} MiB ledig)`);
+    }
+  }
+  if (!keepVoice) {
     try {
       unloaded = (await assistantFetch("/api/unload", { method: "POST", timeoutMs: 30000 })).ok;
     } catch {
@@ -519,7 +528,28 @@ function gpuUsedMbFast() {
   return null;
 }
 
-/** Rask naar den kan, grundig naar den maa. */
+/** Total VRAM i MiB, eller null hvis den ikke kan leses. */
+let gpuTotalCache = { at: 0, mb: null };
+function gpuTotalMbFast() {
+  const now = Date.now();
+  if (now - gpuTotalCache.at < 60_000) return gpuTotalCache.mb;
+  try {
+    const out = execFileSync(
+      "nvidia-smi",
+      ["--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+      { timeout: 3000, windowsHide: true },
+    );
+    const value = parseInt(String(out).trim().split(/\r?\n/)[0], 10);
+    if (Number.isFinite(value)) {
+      gpuTotalCache = { at: now, mb: value };
+      return value;
+    }
+  } catch {
+    // ikke NVIDIA
+  }
+  gpuTotalCache = { at: now, mb: null };
+  return null;
+}
 async function gpuUsedMbAny() {
   const fast = gpuUsedMbFast();
   return fast != null ? fast : await gpuUsedMb();
