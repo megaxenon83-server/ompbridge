@@ -1997,7 +1997,16 @@ class ChatViewModel {
                 val working = st?.optBoolean("working") ?: false
                 if (streaming || working) continue
                 val antall = st?.optInt("messageCount", 0) ?: 0
-                if (antall <= antallFoer) continue
+                if (antall <= antallFoer) {
+                    if (ventet >= 25_000 && ventet % 25_000 < 3_000) {
+                        assistantNotice = "OMP svarte ikke på denne. Prøv igjen."
+                        busy = false
+                        stream = StreamState()
+                        phase(AssistantPhase.Idle)
+                        return@launch
+                    }
+                    continue
+                }
                 reloadMessages(file)
                 busy = false
                 stream = StreamState()

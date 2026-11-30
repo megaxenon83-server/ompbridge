@@ -2555,6 +2555,19 @@ function runtimeForSession(cwd, file) {
     (samePath(runtime.sessionFile, file) || samePath(runtime.workspaceSession, file)));
 }
 
+/**
+ * Kaster hvis et loefte ikke blir innfridd innen fristen. En runtime som har
+ * hengt seg (prosessen er dod uten at broen har merket det) svarte aldri, og
+ * appen ble staaende i «Tenker» uten en eneste feilmelding.
+ */
+function withTimeout(promise, ms, label) {
+  let timer;
+  const frist = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} svarte ikke innen ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, frist]).finally(() => clearTimeout(timer));
+}
+
 async function getRuntime(cwd, { create = true, sessionFile, chatProfile, newSession = false } = {}) {
   if (managingProjects.has(managedProjectKey(cwd))) throw new Error("En samtale oppdateres. Prøv igjen om et øyeblikk.");
   const folder = runtimeKey(cwd);
@@ -5446,7 +5459,7 @@ async function handle(req, res) {
             });
           }
         }
-        let runtime = await getRuntime(cwd, { sessionFile: target?.file });
+        let runtime = await withTimeout(getRuntime(cwd, { sessionFile: target?.file }), 20000, "OMP-runtimen");
         // Cloud models without a key would otherwise hang until the provider times out.
         {
           const localProviders = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio"]);
@@ -5549,7 +5562,16 @@ async function handle(req, res) {
         try {
           if (!inProgress) {
             const start = Date.now();
-            await prepareChatModel(runtime);
+            // Klargjoringen kan henge hvis runtime-prosessen er dod. Da gir vi
+            // heller en tydelig feil enn aa la appen staa i «Tenker» i det uendelige.
+            try {
+              await withTimeout(prepareChatModel(runtime), 45000, "Modellklargjøringen");
+            } catch (error) {
+              log("warn", `Klargjøring feilet: ${error.message} - restarter OMP`);
+              try { await runtime.stop(); } catch { /* allerede stoppet */ }
+              runtime.ready = false;
+              throw error;
+            }
             const thinking = body.thinking;
             const model = runtime.state?.model;
             if (thinking && model?.provider === thinking.provider && model?.id === thinking.id &&

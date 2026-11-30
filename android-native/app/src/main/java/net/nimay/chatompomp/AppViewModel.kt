@@ -2680,7 +2680,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val working = st?.optBoolean("working") ?: false
                 if (streaming || working) continue
                 val antall = st?.optInt("messageCount", 0) ?: 0
-                if (antall <= antallFoer) continue
+                if (antall <= antallFoer) {
+                    if (ventet >= 25_000 && ventet % 25_000 < 3_000) {
+                        // Runden kom aldri i gang - si fra i stedet for aa spinne.
+                        assistantNotice = tr(
+                            "OMP svarte ikke paa denne. Proev igjen.",
+                            "OMP did not answer this one. Try again.",
+                        )
+                        busy = false
+                        stream = StreamState()
+                        phase(AssistantPhase.Idle)
+                        return@launch
+                    }
+                    continue
+                }
                 reloadMessages(file)
                 busy = false
                 stream = StreamState()
