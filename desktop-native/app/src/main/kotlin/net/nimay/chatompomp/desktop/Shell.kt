@@ -229,7 +229,8 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                 ) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            t("Svarer med: ", "Answering with: ") + vm.activeModelName.ifBlank { t("velg modell", "choose model") },
+                            t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
+                                t(" · Svar: ", " · Answer: ") + vm.voiceModel,
                             color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
                         )
                         Spacer(Modifier.width(4.dp))
@@ -240,6 +241,17 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                 IconButton(onClick = { vm.requestExitVoiceMode() }, modifier = Modifier.size(28.dp)) {
                     Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"), tint = theme.muted, modifier = Modifier.size(16.dp))
                 }
+            }
+            if (vm.assistantUnloaded.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    t(
+                        "OMP-modellen ble lastet ut for å gi plass til stemmen. Velg en sky-modell hvis den skal kunne svare samtidig.",
+                        "The OMP model was unloaded to make room for the voice. Pick a cloud model if it should answer at the same time.",
+                    ),
+                    color = theme.muted.copy(alpha = 0.8f), fontSize = 11.sp, lineHeight = 15.sp,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             Spacer(Modifier.weight(1f))
             Box(contentAlignment = Alignment.Center) {
@@ -262,6 +274,13 @@ private fun VoiceOverlay(vm: ChatViewModel) {
                 modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(18.dp))
+            if (vm.error.isNotBlank()) {
+                Text(
+                    vm.error, color = Color(0xFFE5534B), fontSize = 11.5.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             val said = vm.draft.trim()
             if (said.isNotBlank()) {
                 Text(
@@ -299,11 +318,11 @@ private fun VoiceModelPicker(vm: ChatViewModel, onDismiss: () -> Unit) {
                 )
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(vm.models) { model ->
-                        val current = model.name == vm.activeModelName
+                        val current = model.id.equals(vm.voiceModel, true) || model.name.contains(vm.voiceModel, true)
                         Row(
                             Modifier.fillMaxWidth()
                                 .clickable {
-                                    vm.chooseModel(model)
+                                    vm.setVoiceModel(model)
                                     onDismiss()
                                 }
                                 .padding(horizontal = 16.dp, vertical = 10.dp),

@@ -2159,6 +2159,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var assistantNotice by mutableStateOf("")
         private set
+    /** Modellene broen lastet ut da talemodus startet - vises naar du avslutter. */
+    var assistantUnloaded by mutableStateOf<List<String>>(emptyList())
+        private set
+    var assistantConfirmExit by mutableStateOf(false)
+        private set
+    var assistantVoice by mutableStateOf("")
+        private set
+
+    /** Avslutter talemodus. Alltid med bekreftelse, fordi modellene skal tilbake i VRAM. */
+    fun requestExitVoiceMode() { assistantConfirmExit = true }
+    fun cancelExitVoiceMode() { assistantConfirmExit = false }
+    fun confirmExitVoiceMode() {
+        assistantConfirmExit = false
+        stopAssistantConversation()
+        viewModelScope.launch { runCatching { bridge.post("/assistant/stop") } }
+    }
 
     private fun phase(next: AssistantPhase, text: String = "") {
         assistantPhase = next
@@ -2197,6 +2213,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             phase(AssistantPhase.Starting, tr("Tømmer VRAM og starter talemotoren …", "Freeing VRAM and starting the voice engine …"))
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
+            assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()
+            assistantUnloaded = runCatching {
+                val list = started?.optJSONArray("released") ?: org.json.JSONArray()
+                (0 until list.length()).mapNotNull { index ->
+                    val item = list.optJSONObject(index) ?: return@mapNotNull null
+                    val model = item.optString("model").ifBlank { item.optString("engine") }
+                    model + if (item.optString("via") == "stop") " (stoppet)" else ""
+                }
+            }.getOrElse { emptyList() }
             if (!reachable) {
                 assistantNotice = tr("Assistenten svarer ikke.", "The assistant is not responding.")
                 phase(AssistantPhase.Idle)

@@ -37,6 +37,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ContentCopy
 import kotlinx.coroutines.delay
@@ -95,6 +96,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -875,6 +877,167 @@ private fun chatModeLabel(mode: String): String = when (mode) {
 }
 
 // ------------------------------------------------------------------ composer
+
+/** Fullskjerms tale-modus: orb, live tekst, modellvelger og avslutningsdialog. */
+@Composable
+fun VoiceOverlay(vm: AppViewModel) {
+    val level = vm.assistantLevel
+    var showModels by remember { mutableStateOf(false) }
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = { vm.loadModels(); showModels = true },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            t("Stemme: ", "Voice: ") + vm.assistantVoice.ifBlank { "Nimay" } +
+                                t(" · Svar: ", " · Answer: ") + vm.activeModelName.ifBlank { t("velg modell", "choose model") },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { vm.requestExitVoiceMode() }) {
+                    Icon(Icons.Filled.Close, contentDescription = t("Avslutt tale", "End voice"))
+                }
+            }
+            if (vm.assistantUnloaded.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    t(
+                        "OMP-modellen ble lastet ut for å gi plass til stemmen. Velg en sky-modell hvis den skal kunne svare samtidig.",
+                        "The OMP model was unloaded to make room for the voice. Pick a cloud model if it should answer at the same time.",
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size((170 + level * 70).dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f + level * 0.22f)),
+                )
+                Box(
+                    Modifier.size(116.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(44.dp))
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            Text(
+                vm.assistantStep.ifBlank { t("Klar", "Ready") },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(16.dp))
+            val said = vm.draft.trim()
+            if (said.isNotBlank()) {
+                Text(
+                    said,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { vm.requestExitVoiceMode() }) {
+                Text(t("Avslutt tale", "End voice"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (showModels) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showModels = false }) {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        t("Hva skal svare mens du snakker?", "What should answer while you speak?"),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    )
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(vm.models.size) { index ->
+                            val model = vm.models[index]
+                            val name = model.optString("name").ifBlank { model.optString("id") }
+                            val provider = model.optString("provider")
+                            val modelId = model.optString("modelId").ifBlank { name }
+                            val current = name == vm.activeModelName
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clickable {
+                                        vm.chooseModel(provider, modelId, name)
+                                        showModels = false
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(provider, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (vm.assistantConfirmExit) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { vm.cancelExitVoiceMode() }) {
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(20.dp)) {
+                    Text(t("Avslutte tale?", "End voice mode?"), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    val model = vm.activeModelName.ifBlank { t("OMP-modellen", "the OMP model") }
+                    Text(
+                        t(
+                            "Talemotoren lastes ut av VRAM. $model lastes inn igjen for OMP.",
+                            "The voice engine is unloaded from VRAM. $model is loaded again for OMP.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (vm.assistantUnloaded.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            t("Lastet ut da du startet: ", "Unloaded when you started: ") + vm.assistantUnloaded.joinToString(", "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { vm.cancelExitVoiceMode() }) { Text(t("Bli i tale", "Stay")) }
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = { vm.confirmExitVoiceMode() }) { Text(t("Avslutt", "End")) }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun AssistantWave(vm: AppViewModel) {

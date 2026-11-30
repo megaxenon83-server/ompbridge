@@ -1431,6 +1431,9 @@ class ChatViewModel {
     /** Modellene broen lastet ut da talemodus startet - vises naar du avslutter. */
     var assistantUnloaded by mutableStateOf<List<String>>(emptyList())
         private set
+    /** Stemmeprofilen Nimay bruker, f.eks. kvinne_varm. */
+    var assistantVoice by mutableStateOf("")
+        private set
     var assistantConfirmExit by mutableStateOf(false)
         private set
 
@@ -1468,6 +1471,32 @@ class ChatViewModel {
         startListening()
     }
 
+    /** Modellen som svarer i talemodus. 4B er valgt fordi den passer sammen med stemmen. */
+    var voiceModel by mutableStateOf("qwen3.5:4b-q8_0")
+        private set
+
+    fun setVoiceModel(model: ModelInfo) {
+        voiceModel = model.id
+        chooseModel(model)
+    }
+
+    /** Sjekker at OMP faktisk bruker talemodellen for denne samtalen. */
+    private suspend fun ensureVoiceModel() {
+        if (models.isEmpty()) {
+            runCatching {
+                val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
+                val array = data.optJSONArray("models") ?: JSONArray()
+                models = (0 until array.length()).mapNotNull { array.optJSONObject(it)?.let(ModelInfo::from) }
+            }
+        }
+        val target = models.firstOrNull {
+            it.id.equals(voiceModel, true) || it.name.contains(voiceModel, true)
+        } ?: return
+        if (activeModelName == target.name) return
+        chooseModel(target)
+        delay(600)
+    }
+
     /** Avslutter talemodus. Alltid med bekreftelse, fordi modellene skal tilbake i VRAM. */
     fun requestExitVoiceMode() {
         assistantConfirmExit = true
@@ -1502,9 +1531,11 @@ class ChatViewModel {
         scope.launch {
             assistantNotice = ""
             phase(AssistantPhase.Starting, "Tømmer VRAM og starter talemotoren …")
+            ensureVoiceModel()
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantReady = reachable
+            assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()
             assistantUnloaded = runCatching {
                 val list = started?.optJSONArray("released") ?: JSONArray()
                 (0 until list.length()).mapNotNull { index ->
