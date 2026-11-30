@@ -302,17 +302,13 @@ private fun VoiceOverlay(vm: ChatViewModel) {
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size((190 + level * 70).dp).clip(CircleShape)
-                        .background(theme.brand.copy(alpha = 0.10f + level * 0.22f)),
+                VoiceOrb(
+                    level = level,
+                    phase = vm.assistantPhase,
+                    brand = theme.brand,
+                    accent = theme.raised,
+                    modifier = Modifier.size(300.dp),
                 )
-                Box(
-                    Modifier.size(118.dp).clip(CircleShape)
-                        .background(theme.brand),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Mic, contentDescription = null, tint = theme.background, modifier = Modifier.size(42.dp))
-                }
             }
             Spacer(Modifier.height(26.dp))
             Text(

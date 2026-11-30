@@ -970,17 +970,13 @@ fun VoiceOverlay(vm: AppViewModel) {
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier.size((170 + level * 70).dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f + level * 0.22f)),
+                VoiceOrb(
+                    level = level,
+                    phase = vm.assistantPhase,
+                    brand = MaterialTheme.colorScheme.primary,
+                    accent = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(280.dp),
                 )
-                Box(
-                    Modifier.size(116.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Mic, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(44.dp))
-                }
             }
             Spacer(Modifier.height(24.dp))
             Text(
