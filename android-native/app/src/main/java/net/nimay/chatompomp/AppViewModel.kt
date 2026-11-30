@@ -2583,7 +2583,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (heard) silence += 60
             }
             if (heard && ticks % 20 == 0) requestPartial()
-            if (heard && silence >= 700) {
+            if (heard && silence >= PAUSE_MS) {
                 finishUtterance(send = true)
                 return
             }
@@ -2840,5 +2840,13 @@ private val CHAT_MODES = setOf("chat", "plan", "build")
 /** Terskler for naar hun sier fra om konteksten. */
 private const val CONTEXT_WARN_LOW = 75
 private const val CONTEXT_WARN_HIGH = 90
+
+/**
+ * Hvor lenge hun venter paa mer tale for hun avslutter setningen. 700 ms var
+ * for kort: et vanlig aandepause mellom to setningsledd er 0,8-1,2 s, og hun
+ * begynte aa tolke midt i setningen. OpenAI sin sanntids-VAD bruker 500 ms som
+ * minimum og anbefaler mer naar brukeren tenker seg om.
+ */
+private const val PAUSE_MS = 1_500
 
 enum class AssistantPhase { Idle, Starting, Listening, Transcribing, Thinking, Speaking }

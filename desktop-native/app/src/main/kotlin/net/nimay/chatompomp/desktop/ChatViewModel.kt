@@ -22,6 +22,14 @@ import org.json.JSONObject
  * repaints the chat without any adapter layer.
  */
 /** Hva assistenten holder paa med, vist rett over skrivefeltet. */
+/**
+ * Hvor lenge hun venter paa mer tale for hun avslutter setningen. 700 ms var
+ * for kort: et vanlig aandepause mellom to setningsledd er 0,8-1,2 s, og hun
+ * begynte aa tolke midt i setningen. OpenAI sin sanntids-VAD bruker 500 ms som
+ * minimum og anbefaler mer naar brukeren tenker seg om.
+ */
+private const val PAUSE_MS = 1_500
+
 enum class AssistantPhase { Idle, Starting, Ready, Listening, Transcribing, Thinking, Speaking }
 
 class ChatViewModel {
@@ -1898,7 +1906,7 @@ class ChatViewModel {
             }
             // hver 1,2 s: vis det hun har hoert saa langt
             if (heard && ticks % 20 == 0) requestPartial()
-            if (heard && silence >= 700) {
+            if (heard && silence >= PAUSE_MS) {
                 finishUtterance(send = true)
                 return
             }
