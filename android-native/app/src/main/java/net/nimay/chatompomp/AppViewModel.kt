@@ -919,6 +919,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             runCatching {
+                val antallFoer = messages.size
+                val fil = activeFile
                 val promptBody = JSONObject().apply {
                     put("cwd", activeCwd)
                     put("file", activeFile)
@@ -948,6 +950,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         throw e
                     }
                 }
+                // Hvis stroemmen faller ut, henter denne svaret fra oekten.
+                watchTurnInFile(fil, antallFoer)
             }.onFailure {
                 error = it.message ?: "Kunne ikke sende."
                 busy = false
@@ -2656,6 +2660,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return if (slutt > 120) kut.take(slutt + 1) else kut
     }
 
+
+    /**
+     * Henter svaret fra oekten hvis stroemmen har falt ut. Uten dette ble appen
+     * staaende i «Tenker» naar et hendelsesvarsel forsvant paa veien.
+     */
+    private fun watchTurnInFile(file: String, antallFoer: Int) {
+        viewModelScope.launch {
+            var ventet = 0
+            while (ventet < 120_000) {
+                delay(3000)
+                ventet += 3000
+                if (file != activeFile) return@launch
+                val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
+                val st = runCatching {
+                    bridge.get("/api/state", mapOf("cwd" to cwd, "file" to file)).optJSONObject("state")
+                }.getOrNull()
+                val streaming = st?.optBoolean("isStreaming") ?: continue
+                val working = st?.optBoolean("working") ?: false
+                if (streaming || working) continue
+                val antall = st?.optInt("messageCount", 0) ?: 0
+                if (antall <= antallFoer) continue
+                reloadMessages(file)
+                busy = false
+                stream = StreamState()
+                voiceTrace("innhentet svar fra filen (" + antall + " meldinger)")
+                if (assistantOverlay) {
+                    val svar = messages.lastOrNull { it.role == "assistant" }?.text?.trim().orEmpty()
+                    if (svar.isNotBlank()) speakAssistant(svar) else beginListening()
+                }
+                return@launch
+            }
+        }
+    }
+
     fun speakAssistant(text: String) {
         val clean = text.trim()
         if (clean.isBlank()) return
@@ -2676,9 +2714,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     var forste = true
                     for (bit in biter) {
-                        val spoken = runCatching {
+                        val svar = runCatching {
                             bridge.post("/assistant/say", JSONObject().apply { put("text", bit) })
-                        }.getOrNull() ?: break
+                        }
+                        if (svar.isFailure) {
+                            voiceTrace("opplesing feilet: " + svar.exceptionOrNull()?.message)
+                            break
+                        }
+                        val spoken = svar.getOrNull() ?: break
                         val b64 = spoken.optString("audio")
                         if (b64.isBlank()) break
                         if (forste) {

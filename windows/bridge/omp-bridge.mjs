@@ -5416,6 +5416,11 @@ async function handle(req, res) {
       }      case "POST /api/prompt": {
         const started = Date.now();
         const body = await readBody(req);
+        {
+          const txt = String(body.text || "");
+          const fil = String(body.file || "").split(/[\\/]/).pop() || "uten fil";
+          log("info", `Melding inn: ${txt.trim().length} tegn fra appen (${fil})`);
+        }
         const cwd = existingDir(body.cwd);
         if (!cwd) return json(res, 400, { error: "Arbeidsmappen finnes ikke. Velg en gyldig mappe." });
         if (typeof body.text !== "string" || !body.text.trim()) return json(res, 400, { error: "Tom melding" });
@@ -5526,7 +5531,10 @@ async function handle(req, res) {
           turnChanges.cancel(runtime);
           inProgress = false;
         }
-        if (inProgress && !body.streamingBehavior) return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
+        if (inProgress && !body.streamingBehavior) {
+          log("warn", "Avviste melding: OMP jobber fortsatt med forrige svar");
+          return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
+        }
         if (inProgress) turnChanges.invalidate(runtime);
         else {
           try {
@@ -5558,6 +5566,7 @@ async function handle(req, res) {
             runtime.clientMessageId = body.clientMessageId;
           }
           ack = await runtime.rpc("prompt", { message: body.text, ...(images.length ? { images } : {}), ...(body.streamingBehavior ? { streamingBehavior: body.streamingBehavior } : {}) }, 60000);
+          log("info", `Melding sendt til OMP etter ${Date.now() - started} ms (agentInvoked=${ack?.agentInvoked !== false})`);
           if (ack?.agentInvoked === false && !inProgress) {
             runtime.working = false;
             releaseRuntimeGpu(runtime);
