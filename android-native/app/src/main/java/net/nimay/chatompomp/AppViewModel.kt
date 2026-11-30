@@ -2285,7 +2285,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
             }
-            checkVoiceModel()
+            // Forst tommer vi kortet, saa sjekker vi modellen - motsatt rekkefolge
+            // provde aa laste talemodellen mens OMP-modellen fortsatt la i VRAM.
             val started = runCatching { bridge.post("/assistant/start") }.getOrNull()
             val reachable = started?.optJSONObject("engine")?.optBoolean("reachable") == true
             assistantVoice = started?.optJSONObject("engine")?.optString("voice").orEmpty()
@@ -2297,6 +2298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     model + if (item.optString("via") == "stop") " (stoppet)" else ""
                 }
             }.getOrElse { emptyList() }
+            checkVoiceModel()
             if (!reachable) {
                 assistantNotice = tr("Assistenten svarer ikke.", "The assistant is not responding.")
                 phase(AssistantPhase.Idle)
