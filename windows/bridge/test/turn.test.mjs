@@ -389,6 +389,25 @@ async function testRetry() {
   check("ny melding godtas etter retry", next.response.status === 200);
 }
 
+async function testAbortEcho() {
+  section("12. Forrige turs sluttsignal etter at ny tur er startet");
+  // Reproduces the real race: stop → new message → OMP sends the aborted
+  // turn's agent_end/session_settled a few milliseconds later. That frame used
+  // to end the *new* turn instantly, and its deltas then looked like orphans.
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const from = events.length;
+    const response = await prompt(`[abort-echo] Prøv ${attempt}`);
+    check(`forsøk ${attempt}: prompt 200`, response.status === 200, JSON.stringify(response.body));
+    const token = await turnTokenOf(response);
+    const settled = await waitSettleToken(token, 10000);
+    check(`forsøk ${attempt}: turen fullfører av seg selv`, settled?.reason === "session_settled" || settled?.reason === "prompt_result",
+      settled?.reason);
+    const streaming = events.slice(from).some((event) => event.type === "message_delta");
+    check(`forsøk ${attempt}: svaret ble strømmet til klienten`, streaming);
+    await sleep(300);
+  }
+}
+
 async function testSettings() {
   section("11. Innstillinger fra appene");
   const current = await api("GET", "/api/settings");
@@ -473,6 +492,7 @@ async function main() {
     await testLoopGuard();
     await testHangDetection();
     await testRetry();
+    await testAbortEcho();
     await testSettings();
   } catch (error) {
     console.log(`\nUventet feil i testkjøringen: ${error.stack}`);

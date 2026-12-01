@@ -24,10 +24,17 @@ const argValue = (name, fallback = "") => {
 };
 
 const cwd = argValue("--cwd", process.cwd());
-const sessionDir = path.join(os.tmpdir(), `fake-omp-${process.pid}`);
+// The bridge passes its own --session-dir; writing the transcript there is what
+// makes the fake appear in GET /api/sessions like the real agent.
+const sessionRoot = argValue("--session-dir", path.join(os.tmpdir(), `fake-omp-${process.pid}`));
+const sessionDir = path.join(sessionRoot, `fake-${process.pid}`);
 const sessionFile = path.join(sessionDir, "session.jsonl");
 fs.mkdirSync(sessionDir, { recursive: true });
-fs.writeFileSync(sessionFile, "");
+// Same shape as a real OMP transcript: the bridge derives cwd and title from it,
+// and the clients list it like any other conversation.
+fs.writeFileSync(sessionFile,
+  JSON.stringify({ type: "session", cwd, id: `fake-${process.pid}` }) + "\n" +
+  JSON.stringify({ type: "title", title: "Fake samtale" }) + "\n");
 
 const logFile = process.env.FAKE_OMP_LOG || "";
 function trace(message) {
@@ -127,7 +134,7 @@ function tokenTurn() {
 
 function handlePrompt(frame) {
   const message = String(frame.message || "");
-  const tag = (message.match(/\[(fast|slow|hang|late-ack|straggler|tool|error|quiet|loop)\]/) || [])[1] || "fast";
+  const tag = (message.match(/\[(fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo)\]/) || [])[1] || "fast";
   trace(`prompt ${tag}`);
   stopGeneration();
   aborted = false;
@@ -159,6 +166,14 @@ function handlePrompt(frame) {
         assistantMessageEvent: { type: "text_delta", delta: "GAMMEL", contentIndex: 0 } }));
       later(640, () => emit({ type: "agent_end", isTerminal: true }));
       later(700, () => emit({ type: "session_settled" }));
+      break;
+    case "abort-echo":
+      // The window between abort and the next prompt: OMP acknowledges the new
+      // prompt and then sends the *previous* turn's terminal frames a few
+      // milliseconds later. Those must not end the new turn.
+      respond(frame.id, { agentInvoked: true });
+      later(80, () => { emit({ type: "agent_end", isTerminal: true }); emit({ type: "session_settled" }); });
+      later(160, () => runTurn(tag));
       break;
     case "tool":
       respond(frame.id, { agentInvoked: true });

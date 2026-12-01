@@ -4,8 +4,8 @@
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
 Sist oppdatert: 2026-12-01 (P0, guidet OMP-installasjon, UI-innstillinger og
-regresjonssuite ferdig og testet; UI-test på enhet, ren installasjon, TLS,
-maskinvareverifisering og release gjenstår)
+UI-verifisering på begge klienter er ferdig og testet; ren Windows-installasjon,
+TLS, maskinvareverifisering og release gjenstår)
 
 ## Produktvisjon (uforhandlet)
 
@@ -57,9 +57,15 @@ brukerinnstillinger skal bevares.
   `/api/regenerate`, `/api/prompt` (catch + `agentInvoked=false`), løkkevakten,
   `clearStaleTurn`, heng-vakten, `OmpRuntime.stop()`, `child exit`, `localCommand`.
 - **Forsinkede rammer:** `turnFrameIsStraggler()` forkaster turskoperte rammer når
-  ingen tur er åpen, og terminalrammer som ankommer **før** OMP har kvittert for
-  ny prompt (`awaitingAck`). Stragglere oppdaterer aldri `working`; `refreshState()`
-  kjøres likevel så `/api/state` forblir sann.
+  ingen tur er åpen, terminalrammer som ankommer **før** OMP har kvittert for ny
+  prompt (`awaitingAck`), og — viktigst — terminalrammer som ankommer **mindre enn
+  10 s etter en tvungen avslutning** før den nye turen har sendt en eneste egen ramme.
+  Sistnevnte ble funnet i ekte bruk: Stopp → ny melding ga en `agent_end` fra den
+  stoppede turen 50 ms etter at den nye turen startet, og den nye turen ble avsluttet
+  momentant («agent_end, 0 tegn» i loggen). Nå krever en terminalramme at turen har
+  sett minst én egen ramme (`sawEvent`) innenfor vinduet, ellers ignoreres den som
+  straggler. Stragglere oppdaterer aldri `working`; `refreshState()` kjøres likevel så
+  `/api/state` forblir sann.
 - **409-gaten** bruker kun `runtime.turn` (+ ventende spørsmål) og svarer med hva
   OMP faktisk gjør: «OMP skriver svaret fortsatt (12 s) …» (`code: TURN_ACTIVE`,
   `turn`-objekt vedlagt).
@@ -114,6 +120,31 @@ brukerinnstillinger skal bevares.
 - Desktop: samme seksjon i Innstillingsdialogen.
 - Begge klientene kompilerer (`:app:compileKotlin` / `:app:compileDebugKotlin`).
 
+### UI-verifisering på ekte klienter (FERDIG, skjermbilder tatt)
+
+Kjørt mot en isolert fixture-bridge (fake OMP fra `windows/bridge/test/fake-omp.mjs`,
+egen port 27785, egen `sessionDir`, `OMP_BIN` pekt på fake-agenten). Verktøy:
+`scripts/capture-window.ps1` (PrintWindow) og `scripts/ui-input.ps1` (klikk/paste),
+samt `adb` mot emulatoren.
+
+- **OMP Desktop** (isolert `LOCALAPPDATA`): gjenopprettet lagret paring, listet prosjekt
+  og samtale fra `/api/sessions`, åpnet den, strømmet svaret live, viste **fasen i
+  statuslinjen** («Leser konteksten» under en stille tur, stoppknapp i stedet for send),
+  og Innstillinger viste hele **PC-EN**-seksjonen med verdier hentet fra bridgen.
+  «Lagre» ga «Lagret.» etter en vellykket `POST /api/settings`.
+- **Chat OMP OMP** (emulator, debug-pakke): koblet til fixture, åpnet samtalen, viste
+  **«Leser konteksten»** + stoppknapp under en stille tur, viste **løkkevakt-banneret**
+  («Modellen begynte å gjenta seg …») med «Prøv igjen»/«Lukk», og etter trykk på
+  «Prøv igjen» forsvant banneret og en ny tur startet («Skriver svaret» + spinner,
+  `Tur N startet (retry)` i bridgeloggen). Innstillinger viste **PC-EN** med
+  Ollama/Strata-adresse, bridge-port, standardmodell og hjelpetekst. Guidet installasjon
+  vist som banner («OMP mangler på PC-en … Installer OMP») da bridgen rapporterte
+  `omp.available=false`.
+- Begge klientene kompilerer (`:app:compileKotlin` / `:app:compileDebugKotlin`).
+
+**Rettet underveis:** Desktop-appen ignorerte `settings.json` hvis filen hadde BOM
+(Notepad/PowerShell skriver BOM) og mistet dermed paringen. `Prefs` stripper nå BOM.
+
 ### Løkkevakt (uendret kode, nå med committed enhetstest)
 
 `windows/bridge/loop-guard.cjs`: eksakt blokk (3× periode ≥120 tegn), eksakt linje
@@ -131,14 +162,14 @@ Målt kostnad: 0,002 ms (eksakt), 0,006 ms (nesten-lik) per kall.
 
 ## Testresultater (faktiske, kjørt 2026-12-01)
 
-### Regresjonssuite uten modell — `node test/run-all.mjs` — **144/144 bestått**
+### Regresjonssuite uten modell — `node test/run-all.mjs` — **150/150 bestått**
 
 | Suite | Innhold | Resultat |
 |---|---|---|
 | `loop-guard.test.mjs` | eksakt/nesten-lik/verktøy/legitim kode/ytelse | **25/25** |
 | `api.test.mjs` | auth, health, pairing, prosjekter, samtaler, feil, innstillinger | **25/25** |
 | `omp-install.test.mjs` | sjekksumfeil, vellykket install, «allerede installert», tvunget, ugyldig versjon | **27/27** |
-| `turn.test.mjs` | 20 meldinger uten 409, abort ×2, abort før token, stragglere, feilramme, løkkevakt, heng, retry, innstillinger | **67/67** |
+| `turn.test.mjs` | 20 meldinger uten 409, abort ×2, abort før token, stragglere, abort-ekko (Stopp → ny melding), feilramme, løkkevakt, heng, retry, innstillinger | **73/73** |
 
 ### Ende-til-ende med ekte OMP + ekte modell — `node test/e2e-turn.mjs --messages 20` — **42/42 bestått**
 
@@ -160,13 +191,13 @@ observert; **ingen falske heng-varsler**.
 
 ### Ikke testet ennå
 
-- Klientenes UI visuelt/på enhet (kun kompilert): guided install-banner, fase- og
-  fremdriftslinje, PC-innstillinger.
 - Ren Windows-installasjon (Windows Sandbox/VM), brannmur/UAC, QR-paring fra ren maskin.
 - Virkelig nedlasting fra byggeserveren (280 MB) — testet med falsk server; skjer i
   den rene installasjonen.
 - TLS med fingeravtrykk i QR og pinning.
 - AMD/Intel/ren CPU.
+- Android «Installer OMP»-knappen er vist, men selve nedlastingen er ikke kjørt fra
+  telefonen (280 MB; API-flyten er testet).
 
 ## Kjente feil / gjenstående risiko
 
@@ -202,7 +233,7 @@ observert; **ingen falske heng-varsler**.
 8. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
    maskinspesifikke `MANAGED_CONFIG`-stien.
 9. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
-   144 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
+   150 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
    og til release-sjekklisten.
 10. **Release 2.18.0** kun når 5–9 er grønne: bygg alle artefakter, oppdater
     README-lenker, publiser med SHA256, **deploy til PC-en** (steget som gir brukeren
@@ -251,7 +282,7 @@ Tester:
 ```powershell
 $node='C:\Users\<bruker>\AppData\Local\Nimay\OMPBridge\runtime\node.exe'
 cd C:\Prosjekter\ompbridge-git\windows\bridge
-& $node test\run-all.mjs                # 144 sjekker, ca. 40 s, ingen modell nødvendig
+& $node test\run-all.mjs                # 150 sjekker, ca. 40 s, ingen modell nødvendig
 & $node test\run-all.mjs --e2e          # + ekte OMP + Ollama, ca. 3 min
 & $node test\e2e-turn.mjs --messages 20 # bare ende-til-ende
 ```

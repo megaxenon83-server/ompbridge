@@ -1933,6 +1933,7 @@ function beginTurn(runtime, source = "prompt", extra = {}) {
     toolCalls: 0,
     frames: 0,
     stragglers: 0,
+    sawEvent: false,
     awaitingAck: extra.awaitingAck !== false,
     prompt: extra.prompt || "",
     generated: 0,
@@ -1967,6 +1968,9 @@ function settleTurn(runtime, reason = "settled", options = {}) {
   const hadUi = !!runtime.pendingUi?.size;
   const hadWork = !!(turn || runtime.working || runtime.state?.isStreaming || hadUi);
   const changes = options.changes || "finish";
+  // Remember forced ends: their terminal frames arrive a moment later and must
+  // not be mistaken for the next turn's.
+  if (changes === "cancel" || options.forced) runtime.lastForceSettleAt = Date.now();
   // Already settled (OMP's own terminal frame usually wins the race against
   // /api/abort): nothing to clear and no second terminal event for the clients.
   let hadCard = false;
@@ -2095,14 +2099,24 @@ function noteTurnActivity(runtime, phase, detail) {
 }
 
 /**
- * Turn-scoped frames that cannot belong to the open turn. Two cases:
+ * Turn-scoped frames that cannot belong to the open turn.
+ *
+ * Three cases:
  *  - no turn is open: the frame is the tail of a turn we already settled;
  *  - the turn is still waiting for OMP to accept the prompt (awaitingAck), so
- *    every frame in that window is from the previous turn.
+ *    every frame in that window is from the previous turn;
+ *  - the turn was force-settled (stop, loop guard, hang) moments ago and a
+ *    terminal frame arrives before this turn produced anything of its own.
+ *    That is the previous turn's goodbye: OMP sends it a few milliseconds after
+ *    the abort returns, and honouring it used to end the *new* turn instantly.
+ *    A real turn always emits agent_start/message_start before its terminal
+ *    frame, so "nothing seen yet" plus a recent forced settle is unambiguous.
  */
+const TURN_DRAIN_MS = 10000;
 function turnFrameIsStraggler(runtime, frame) {
   if (!TURN_SCOPED_FRAMES.has(frame.type)) return false;
   const turn = runtime.turn;
+  const terminal = TURN_TERMINAL_FRAMES.has(frame.type) || TURN_FAILURE_FRAMES.has(frame.type);
   if (!turn) {
     runtime.stragglerFrames = (runtime.stragglerFrames || 0) + 1;
     if (runtime.stragglerFrames % 25 === 1) {
@@ -2110,12 +2124,13 @@ function turnFrameIsStraggler(runtime, frame) {
     }
     return true;
   }
-  if (turn.awaitingAck && Date.now() - turn.openedAt < 95000 &&
-      (TURN_TERMINAL_FRAMES.has(frame.type) || TURN_FAILURE_FRAMES.has(frame.type))) {
-    // OMP has not acknowledged the new prompt yet, so this terminal frame can
-    // only belong to the turn that is being replaced. Letting it through used
-    // to end the new turn before it started, leaving the session locked.
+  if (turn.awaitingAck && Date.now() - turn.openedAt < 95000 && terminal) {
     turn.stragglers += 1;
+    return true;
+  }
+  if (terminal && !turn.sawEvent && Date.now() - (runtime.lastForceSettleAt || 0) < TURN_DRAIN_MS) {
+    turn.stragglers += 1;
+    log("info", `Ignorerte «${frame.type}» fra forrige tur ${turn.token} (tvunget avslutning for ${Math.round((Date.now() - runtime.lastForceSettleAt) / 1000)} s siden)`);
     return true;
   }
   return false;
@@ -2356,6 +2371,9 @@ class OmpRuntime {
       }
       return;
     }
+    // This turn has now produced a frame of its own, so later terminal frames
+    // really do belong to it.
+    if (this.turn && TURN_SCOPED_FRAMES.has(frame.type)) this.turn.sawEvent = true;
     const changed = turnChanges.observe(this, frame);
     if (frame.type === "tool_execution_end" && frame.toolName === "todo" &&
         !frame.isError && Array.isArray(frame.result?.details?.phases)) {
@@ -3611,7 +3629,7 @@ async function clearStaleTurn(runtime, minQuietMs = TURN_SLOW_MS) {
   }
   log("warn", `Rydder fastlåst tur ${turn.token} i ${runtime.cwd} (${Math.round(quiet / 1000)} s uten aktivitet, fase ${turn.phase}).`);
   const target = { idleMs: quiet };
-  settleTurn(runtime, "stale", { changes: "finish", ok: false });
+  settleTurn(runtime, "stale", { changes: "finish", forced: true, ok: false });
   runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
     token: turn.token, idleMs: target.idleMs, reason: "stale", autoCleared: true,
     canRetry: !!runtime.lastPrompt, prompt: runtime.lastPrompt });

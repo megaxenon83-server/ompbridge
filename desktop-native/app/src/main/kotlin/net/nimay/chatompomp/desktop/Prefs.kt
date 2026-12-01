@@ -18,7 +18,10 @@ class Prefs {
 
     private val data: JSONObject = runCatching {
         directory.mkdirs()
-        if (file.exists()) JSONObject(file.readText(Charsets.UTF_8)) else JSONObject()
+        // Notepad and PowerShell save UTF-8 with a BOM, which JSONObject
+        // rejects; without this, an edited settings file silently looks empty
+        // and the app loses its pairing on the next start.
+        if (file.exists()) JSONObject(file.readText(Charsets.UTF_8).removePrefix("\uFEFF")) else JSONObject()
     }.getOrDefault(JSONObject())
 
     private fun flush() {
