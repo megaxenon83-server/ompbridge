@@ -140,6 +140,20 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   grønne, «Rydd opp» avsluttet én foreldreløs agent og doctor gikk til «alle 9 OK». Desktop 0.16.0 er
   installert, men dialog-gjennomklikking ble ikke gjort fordi Flight Simulator hadde fokus.
 
+
+### Tillegg: appen mistet samtalen når den ble drept i bakgrunnen (rettet i Android 1.5.2/74)
+
+- **Symptom:** gikk man ut av appen og inn igjen, lot det seg ikke gjøre å sende eller bytte modell —
+  bare feilmeldinger («Velg en samtale først, så kan du bytte modell»).
+- **Årsak:** `activeFile`/`activeCwd` levde bare i ViewModel-en. Ble prosessen drept i bakgrunnen
+  (vanlig på Android), startet appen uten åpen samtale, og både sending og modellbytte krever en.
+- **Rettet:** åpen samtale lagres i SharedPreferences ved `openSession` og gjenåpnes når
+  sesjonslisten er hentet (valideres mot bridgen, siden stien ligger på PC-en). I tillegg kaller
+  `MainActivity.onResume` → `vm.onAppResumed()` som oppdaterer sesjoner og turen, og 409 ved
+  modellbytte behandles som status i stedet for feil.
+- **Verifisert på emulator:** åpnet `voff`-samtalen, drepte prosessen (`am force-stop`) og startet
+  på nytt — appen gjenåpnet samme samtale med meldinger og modell (DeepSeek-V4.1-Flash) i stedet for
+  tom skjerm.
 ## Feilmelding ved ny melding mens svaret jobber (rettet i 2.19.1 / 0.16.1 / 1.5.1)
 
 - **Symptom:** appen viste «OMP leser konteksten fortsatt (110 s) …» som en rød feil, uten
