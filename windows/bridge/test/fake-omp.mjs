@@ -134,7 +134,7 @@ function tokenTurn() {
 
 function handlePrompt(frame) {
   const message = String(frame.message || "");
-  const tag = (message.match(/\[(fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo)\]/) || [])[1] || "fast";
+  const tag = (message.match(/\[(fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo|prefill)\]/) || [])[1] || "fast";
   trace(`prompt ${tag}`);
   stopGeneration();
   aborted = false;
@@ -209,6 +209,15 @@ function handlePrompt(frame) {
       respond(frame.id, { agentInvoked: true });
       busy = true;
       emit({ type: "agent_start" });
+      break;
+    case "prefill":
+      // Long prefill: the assistant message has started but no token has been
+      // produced yet. This is silent by design for as long as the model needs,
+      // so a second prompt must not clear it as stale before the hang budget.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      later(10, () => emit({ type: "message_start", messageId: "pf", message: { role: "assistant", content: [] } }));
       break;
     case "slow":
       respond(frame.id, { agentInvoked: true });

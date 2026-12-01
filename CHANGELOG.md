@@ -1,3 +1,17 @@
+## Bridge 2.18.2 (ikke publisert) — prefill blir ikke lenger ryddet som fastlåst
+
+Feil i `engineActivity`: OMP oppgir modell-id med leverandørprefiks (`llama.cpp/inkling-2-mini-polystrata`)
+mens den residente modellen lagres uten (`inkling-2-mini-polystrata`). Sammenligningen var literær, så
+`/metrics` aldri ble spurt, CPU-tid var eneste signal — og en GPU-bundet prefill ser ut som ledig CPU.
+Etter 50 sekunder uten rammer ble en *levende* tur derfor avsluttet som «stale» når brukeren sendte en ny
+melding, og svaret forsvant.
+
+- Modell-id-er normaliseres før sammenligning, så `/metrics` (`live.state`) faktisk brukes.
+- Prefill-, lasting- og modellfaser regnes ikke som fastlåst før hengterskelen (240 s), ikke 45 s.
+- Loggen sier nå hvilket signal som avgjorde: `... fase prefill, motor metrics`.
+- Ny regresjonstest: `[prefill]`-scenario i fake-OMP + «13. Prefill uten rammer blir ikke ryddet som
+  fastlåst» (409 TURN_ACTIVE i stedet for at turen drepes). Tur-suiten: 81/81.
+
 ## Bridge 2.18.1 / Desktop 0.15.0 / Android 1.4.0 — fire layoutvalg for venstremenyen
 
 Bridge 2.18.1 er 2.18.0 med nytt versjonsnummer, slik at alle tre artefaktene hører sammen.

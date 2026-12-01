@@ -35,7 +35,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.18.1";
+const VERSION = "2.18.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -3550,6 +3550,8 @@ function processCpuMs(pid) {
  * to it. Result is cached briefly because the watchdog and the prompt gate ask
  * the same question.
  */
+const normalizeModelId = (id) => String(id || "").trim().split("/").pop().toLowerCase();
+
 async function engineActivity(runtime) {
   const cached = runtime.engineActivity;
   if (cached && Date.now() - cached.at < 3000) return cached;
@@ -3557,7 +3559,12 @@ async function engineActivity(runtime) {
 
   const resident = localModels.readResident();
   const model = runtime.state?.model;
-  const residentMatches = resident?.origin && (!model?.id || !resident.id || model.id === resident.id);
+  // The model id that OMP reports carries the provider ("llama.cpp/inkling-…")
+  // while the resident record stores the bare id. A literal comparison silently
+  // disabled the /metrics probe, and during a GPU-bound prefill the CPU check
+  // then called the engine idle and a live turn was cleared as stale.
+  const residentMatches = resident?.origin
+    && (!model?.id || !resident.id || normalizeModelId(model.id) === normalizeModelId(resident.id));
   if (residentMatches) {
     try {
       const response = await fetch(resident.origin + "/metrics", { signal: AbortSignal.timeout(1500) });
@@ -3616,7 +3623,12 @@ async function clearStaleTurn(runtime, minQuietMs = TURN_SLOW_MS) {
   }
   if (turn.awaitingAck || runtime.pendingUi?.size) return false;
   const quiet = Date.now() - turn.lastActivityAt;
-  if (quiet < minQuietMs) return false;
+  // Prefill and model loading produce no frames for as long as they take. A
+  // session with hundreds of messages can spend a minute there, so these phases
+  // only count as stale when even the hang threshold has passed.
+  const silentByDesign = turn.phase === "prefill" || turn.phase === "loading" || turn.phase === "model";
+  const threshold = silentByDesign ? Math.max(minQuietMs, TURN_HANG_MS) : minQuietMs;
+  if (quiet < threshold) return false;
   const engine = await engineActivity(runtime);
   if (engine.busy) {
     turn.engineBusy = true;
@@ -3624,7 +3636,7 @@ async function clearStaleTurn(runtime, minQuietMs = TURN_SLOW_MS) {
     log("info", `Tur ${turn.token} har vært stille i ${Math.round(quiet / 1000)} s, men motoren jobber (${engine.source}).`);
     return false;
   }
-  log("warn", `Rydder fastlåst tur ${turn.token} i ${runtime.cwd} (${Math.round(quiet / 1000)} s uten aktivitet, fase ${turn.phase}).`);
+  log("warn", `Rydder fastlåst tur ${turn.token} i ${runtime.cwd} (${Math.round(quiet / 1000)} s uten aktivitet, fase ${turn.phase}, motor ${engine.source}).`);
   const target = { idleMs: quiet };
   settleTurn(runtime, "stale", { changes: "finish", forced: true, ok: false });
   runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile,

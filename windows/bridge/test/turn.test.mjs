@@ -462,6 +462,35 @@ async function testSettings() {
 
 // ---------------------------------------------------------------------------
 
+/**
+ * Regression: a long prefill produces no frames for a minute, and the app can
+ * send a second prompt while it runs. The stale cleaner used to compare the OMP
+ * model id ("llama.cpp/inkling-…") with the resident record ("inkling-…"), never
+ * consulted the engine metrics, and then treated a GPU-bound prefill as idle —
+ * so a live turn was thrown away after 50 s. A running prefill must answer the
+ * second message with TURN_ACTIVE instead.
+ */
+async function testPrefillIsNotStale() {
+  section("13. Prefill uten rammer blir ikke ryddet som fastlåst");
+  const first = await prompt("[prefill] Lang kontekst");
+  check("prompt 200", first.status === 200, JSON.stringify(first.body));
+  const started = await waitFor((event) => event.type === "agent_start" || event.type === "turn_status", 8000, 0);
+  check("turen starter", !!started);
+  // Longer than TURN_SLOW_MS (2500 ms), well inside TURN_HANG_MS (12000 ms).
+  await sleep(4500);
+  const second = await prompt("[fast] Mens prefill jobber");
+  check("andre melding avvises med TURN_ACTIVE", second.status === 409, JSON.stringify(second.body));
+  check("avvisningen har kode TURN_ACTIVE", second.body?.code === "TURN_ACTIVE", String(second.body?.code));
+  check("turen er fortsatt aktiv", second.body?.turn?.active === true);
+  const phase = String(second.body?.turn?.phase || "");
+  check("fasen er prefill", phase === "prefill", phase);
+  const stale = events.filter((event) => event.type === "turn_settled" && event.reason === "stale");
+  check("ingen tur ble ryddet som fastlåst", stale.length === 0, String(stale.length));
+  await api("POST", "/api/abort", { cwd: projectDir });
+  await sleep(800);
+  const next = await promptAndSettle("[fast] Etter prefill");
+  check("ny melding godtas etter Stopp", next.response.status === 200, JSON.stringify(next.response.body));
+}
 async function main() {
   console.log(`OMPBridge turn-tester — node ${process.version}, port ${PORT}`);
   console.log(`Testmappe: ${root}`);
@@ -497,6 +526,7 @@ async function main() {
     await testRetry();
     await testAbortEcho();
     await testSettings();
+    await testPrefillIsNotStale();
   } catch (error) {
     console.log(`\nUventet feil i testkjøringen: ${error.stack}`);
     failures += 1;
