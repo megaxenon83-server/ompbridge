@@ -1,3 +1,52 @@
+## Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0 — sesjonen låser seg ikke lenger
+
+**Kritisk feil rettet:** etter et vellykket svar kunne sesjonen bli stående som «opptatt»,
+slik at neste melding ble avvist med HTTP 409 («Vent til det aktive svaret er ferdig») selv om
+svaret var ferdig. Feilen var at «er turen over?»-tilstanden ble ryddet manuelt i et dusin
+forgreninger, og én manglende forgrening låste samtalen.
+
+- **Én sentral tur-livssyklus i bridgen:** `beginTurn()` / `settleTurn(runtime, reason)` kalles fra
+  *alle* veier som kan avslutte en tur — `agent_end`, `prompt_result`, `session_settled`,
+  feilrammer, `/api/abort`, `/api/retry`, `/api/regenerate`, løkkevakten, hengvakten,
+  `clearStaleTurn`, catch/finally i `/api/prompt`, prosess-exit og `stop()`.
+- **Turn-token:** hver forespørsel merkes, og forsinkede rammer fra en eldre tur ignoreres. Det
+  retter en reell kappløpfeil: **Stopp → ny melding** fikk den stoppede turens `agent_end` noen
+  millisekunder etter at den nye turen startet, og den nye turen ble avsluttet momentant.
+- **Aktivitetsbasert heng-deteksjon** i stedet for tidsgrenser: modellinnlasting, prefill,
+  resonnering, verktøykall og generering teller som aktivitet (OMP-rammer, lastingsprosent,
+  modellserverens `/metrics`, motorens CPU-tid). En tur erklæres bare hengt når alt er stille
+  *og* motoren er påviselig ledig. Det faste 45 s-limitet på modellklargjøring er fjernet —
+  en kald modell på en svak maskin får den tiden den trenger.
+- **Status og fremdrift i begge klienter:** fasen vises som tekst («Leser konteksten»,
+  «Skriver svaret · 42 tok/s · 12 s»), gjenopptas etter gjenoppkobling, og ryddes av
+  `turn_settled` også når ingen terminalramme kommer.
+- **Guidet OMP-installasjon:** mangler Oh My Pi, kan appen installere det: bridgen laster ned den
+  offisielle Windows-binæren, verifiserer SHA256 og legger den i `<installasjon>\omp`. Knappen
+  «Installer OMP» finnes i Android og Desktop, og installasjonsprogrammet har en egen oppgave.
+- **Innstillinger fra appene:** Ollama- og Strata-adresse, bridge-port og standardmodell for nye
+  samtaler kan settes i begge klienter (validering og `restartRequired` i bridgen).
+- **TLS med sertifikat-pinning:** bridgen lager sitt eget sertifikat ved første start (ingen
+  OpenSSL, ingen administrator), lytter på HTTPS på `port + 1` (27779) og sender SHA-256-
+  fingeravtrykket i paringen. Android og Desktop godtar bare det sertifikatet.
+  **HTTP på 27778 beholdes** som fullverdig alternativ; HTTPS kan slås av med `"tls": false`.
+- **Universell maskinvare:** GPU-klassifisering for NVIDIA/AMD/Intel/CPU i egen modul, virtuelle
+  skjermkort holdes utenfor, og den maskinspesifikke `managed-servers.json`-stien er borte.
+- **Installatørfeil rettet:** 2.18.0-testbygget pakket ikke `loop-guard.cjs` og
+  `provider-catalog.cjs`, som bridgen importerer — en ren installasjon ville ikke startet.
+  Alle `*.mjs`/`*.cjs` pakkes nå automatisk, og en test sammenligner pakkelisten med importene.
+- **Mindre:** Desktop ignorerer ikke lenger `settings.json` med BOM (Notepad/PowerShell legger på
+  BOM, og appen mistet paringen), QR-koden bruker den pinnede TLS-lenken der den finnes, og
+  `app-check for oppdatering` viser versjonsnummeret i stedet for ordet «latest».
+
+**Testet:** 243 automatiske sjekker uten modell (løkkevakt, HTTP-flate, TLS, guidet installasjon,
+pakkeliste, førstegangsoppsett, tur-livssyklus med 20 meldinger og avbrudd, maskinvareklassifisering)
+og 42 ende-til-ende-sjekker mot ekte OMP 19.2.1 med Ollama `qwen2.5:3b` — 20 meldinger på rad uten
+409, tre avbrudd midt i generering, modellbytte, gjenoppkobling midt i tur, ingen falske hengvarsler.
+
+**Maskinvare som faktisk er testet:** NVIDIA GeForce RTX 4080 (Windows 11 x64) med Inkling 2 Mini via
+PolyStrata og Ollama (gpt-oss:20b, qwen2.5:3b, qwen3.5), pluss ren CPU-deteksjonslogikk i enhetstester.
+AMD-, Intel- og ren CPU-maskin er **ikke** fysisk verifisert i denne utgivelsen; klassifiseringen er
+testet på 20 ekte kortnavn. ARM64 er ikke testet. Se `DEVELOPMENT_STATUS.md`.
 ## Bridge 2.17.0 / Desktop 0.11.0 / Android 1.2.0 — løkkevakt, kontekstvakt og resonneringsvalg
 
 - **Løkkevakt (modelluavhengig):** bridge oppdager eksakt gjentakelse av blokk/linje i strømmen,

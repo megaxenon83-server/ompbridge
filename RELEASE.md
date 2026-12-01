@@ -1,59 +1,78 @@
-# Releasing (one release per phase)
+# Releasing
 
-Every completed phase gets its own GitHub release, and **every release ships all
-apps plus the source code** — even the apps that did not change in that phase.
-That keeps a single, obvious place to download everything for a given version.
+Every release ships **all** apps plus the source archive, even when only one of
+them changed. One version, one obvious place to download everything.
 
-## What goes in every release
+## Version numbers
 
-| Artifact | Built from | Output |
+| Product | Where the version lives | Current |
 | --- | --- | --- |
-| Bridge installer (Windows) | `windows\Setup.iss` (Inno Setup) | `windows\dist\OMP-Bridge-Setup-<bridge>.exe` |
-| OMP Desktop installer | `windows\DesktopSetup.iss` | `windows\dist\OMP-Desktop-Setup-<desktop>-win-x64.exe` |
-| OMP Desktop (portable zip) | `clients\scripts\build.cjs` | `clients\dist\<desktop>\OMP-Desktop-<desktop>-win-x64.zip` |
-| Chat OMP OMP (Android APK) | `clients\scripts\build-android.cjs` | `clients\dist\<android>\Chat-OMP-OMP-Android-<android>.apk` |
-| Source code | GitHub (automatic for tags) | `Source code (zip)` / `(tar.gz)` |
+| Bridge | `windows/bridge/omp-bridge.mjs` (`const VERSION`) | 2.18.0 |
+| Desktop | `desktop-native/app/build.gradle.kts` (`packageVersion`) and `Screens.kt` (`APP_VERSION`) | 0.14.0 |
+| Android | `android-native/app/build.gradle.kts` (`versionCode` / `versionName`) | 1.3.0 (70) |
 
-Versions live in three places and can move independently:
-- Bridge version: passed to the installer build (`{#BridgeVersion}`).
-- Desktop version: `clients/package.json`.
-- Android version: `clients/android/AndroidManifest.xml` (`android:versionName`).
+## Build (PowerShell, from the repo root)
 
-## Steps
+```powershell
+$jdk='C:\Prosjekter\Inkling\tools\jdk-17.0.20.101-hotspot'
+$env:JAVA_HOME=$jdk; $env:PATH="$jdk\bin;$env:PATH"
+$env:ANDROID_HOME='C:\Android'; $env:ANDROID_SDK_ROOT='C:\Android'
 
-1. **Bump the version(s)** you changed this phase (`package.json`, `AndroidManifest.xml`).
-2. **Build the artifacts** that changed. Reuse the last release's artifacts for the rest.
+# 1. Regression suite — never publish without a green run
+$node='C:\Users\<user>\AppData\Local\Nimay\OMPBridge\runtime\node.exe'
+cd windows\bridge; & $node test\run-all.mjs --e2e; cd ..\..
 
-   ```powershell
-   # Desktop (portable zip) — requires Windows Electron in clients/node_modules
-   cd clients; npm install; npm run build
-   # Android APK — requires Android SDK 35 + a Java toolchain
-   npm run build:android
-   # Installers — Inno Setup 6
-   & "windows\Bridge.ps1"          # or the ISCC invocations it wraps
-   ```
+# 2. Bridge installer
+& 'C:\Prosjekter\Inkling\tools\InnoSetup6\ISCC.exe' windows\Setup.iss /DBridgeVersion=2.18.0 /Odist
 
-3. **Assemble and checksum** (optional helper, gathers whatever is in `dist`):
+# 3. Desktop app + installer + portable ZIP
+cd desktop-native
+& 'C:\Prosjekter\Inkling\tools\gradle-8.9\bin\gradle.bat' :app:createDistributable
+cd ..\windows
+& 'C:\Prosjekter\Inkling\tools\InnoSetup6\ISCC.exe' DesktopSetup.iss /DDesktopVersion=0.14.0 /Odist
 
-   ```bash
-   node scripts/assemble-release.mjs --version v2.9.63 --dist dist
-   ```
+# 4. Signed Android APK (same keystore as previous releases, or updates break)
+$env:CHATOMP_KEYSTORE='C:\Prosjekter\Inkling\release\chatomp-development.jks'
+$env:CHATOMP_KEYSTORE_PASSWORD='<password>'
+$env:CHATOMP_KEY_ALIAS='chat-omp-dev'
+$env:CHATOMP_KEY_PASSWORD='<password>'
+cd ..\android-native
+& 'C:\Prosjekter\Inkling\tools\gradle-8.9\bin\gradle.bat' :app:assembleRelease
+```
 
-4. **Tag and push** — the tag drives the release and adds the source archives:
+## Assemble the release folder
 
-   ```bash
-   git tag v2.9.63 && git push origin v2.9.63
-   ```
+Artifacts are collected in `C:\Prosjekter\Inkling\release\<version>\`:
 
-5. **Attach the four files + SHA256SUMS** to the release (or let CI do it), and
-   paste the generated notes. Include in the notes which apps actually changed
-   this phase and which are unchanged — "unchanged" still ships.
+| File | Source |
+| --- | --- |
+| `OMP-Bridge-Setup-<bridge>.exe` | `windows\dist` |
+| `OMP-Desktop-Setup-<desktop>-win-x64.exe` | `windows\dist` |
+| `OMP-Desktop-<desktop>-win-x64.zip` | ZIP of `desktop-native\app\build\compose\binaries\main\app\OMP Desktop` |
+| `Chat-OMP-OMP-Native-<android>.apk` | `android-native\app\build\outputs\apk\release\app-release.apk` |
+| `OMP-Suite-<version>-source.zip` | `git archive --format=zip HEAD` |
+| `SHA256SUMS.txt` | `Get-FileHash -Algorithm SHA256` over the five files above |
 
-## Notes
+Verify the APK before publishing:
 
-- If an app is unchanged, ship its **previous** build as-is — never omit it.
-- The `.github/workflows/build-release.yml` in this repository is currently
-  oriented at the older product line (the 4.2.x Compose app and the Linux
-  bridge) and does not yet build OMP Desktop or the Chat OMP OMP WebView
-  APK. Prefer the local build + `assemble-release.mjs` flow above until that
-  workflow is updated to match.
+```powershell
+& "C:\Android\build-tools\<latest>\apksigner.bat" verify --print-certs <apk>
+```
+
+The certificate must be `CN=Chat OMP OMP Development` with SHA-256
+`3c91e9be81796568cddce992ad86da3a52ffddddc587e8bd20f923ffadd0cf1f`, otherwise
+existing users cannot update in place.
+
+## Publish
+
+1. `git tag omp-bridge-<version>` on the release commit and push it
+   (`git push origin HEAD:main --tags`).
+2. Create the GitHub release for that tag with the notes from
+   `CHANGELOG.md`, upload the six files, and mark it as a normal release (not a
+   draft, not a pre-release — the in-app update check reads
+   `releases/latest`).
+3. Update the download table in `README.md` to the new tag and versions.
+
+`scripts/publish-release.mjs` does steps 2–3 through the GitHub API: it creates
+the release, uploads the assets, rewrites `README.md`'s download table and
+verifies that every asset downloads afterwards.

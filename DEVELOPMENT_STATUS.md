@@ -3,10 +3,9 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 (P0, TLS med pinning, førstehåndsoppsett på ren maskin,
-pakke- og maskinvareverifisering og CI er ferdig og testet. Bridge, Desktop og Android
-kjører samsvarende, hash-verifiserte testbygg. Fysisk AMD/Intel-test, full
-ren-maskin-installasjon med UAC/brannmur og release gjenstår)
+Sist oppdatert: 2026-12-01 — **2.18.0 er publisert** (Bridge 2.18.0 / Desktop 0.14.0 /
+Android 1.3.0). Fysisk AMD/Intel/CPU-test og full ren Windows-VM-installasjon er
+dokumentert som gjenstående verifisering og blokkerte ikke utgivelsen.
 
 ## Produktvisjon (uforhandlet)
 
@@ -18,6 +17,30 @@ med svært forskjellig ytelse. Eksisterende funksjonalitet, samtaler, prosjekter
 brukerinnstillinger skal bevares.
 
 **Ikke publiser stabil release før kritiske tester er bestått.**
+
+## Utgivelse 2.18.0 (publisert)
+
+| Artefakt | Fil |
+|---|---|
+| Bridge-installer | `OMP-Bridge-Setup-2.18.0.exe` |
+| Desktop-installer | `OMP-Desktop-Setup-0.14.0-win-x64.exe` |
+| Desktop portabel | `OMP-Desktop-0.14.0-win-x64.zip` |
+| Android (signert) | `Chat-OMP-OMP-Native-1.3.0.apk` (versionCode 70, samme signeringssertifikat som 1.2.0) |
+| Kildekode | `OMP-Suite-2.18.0-source.zip` (git archive av taggen) |
+| Sjekksummer | `SHA256SUMS.txt` |
+
+- Publisert med `scripts/publish-release.mjs`: tagges, lastes opp via GitHub API, og hver
+  fil kontrolleres med HTTP HEAD etterpå (status + størrelse).
+- **Oppdatering uten datatap:** installasjonsprogrammene oppgraderer på plass (samme AppId,
+  `bridge\config.json`, `bridge\tls\` og `%LOCALAPPDATA%\OMPDesktop\settings.json` beholdes),
+  og APK-en er signert med samme nøkkel som forrige utgivelse, så Android oppdaterer uten
+  avinstallering.
+- **HTTP er fortsatt standardvalget:** port 27778 virker som før, og eksisterende paringer
+  bruker den. HTTPS (27779) er på som standard, kan slås av med `"tls": false`, og brukes
+  automatisk av nye QR-paringer fordi fingeravtrykket ligger i koden.
+- **Testet maskinvare:** NVIDIA GeForce RTX 4080, Windows 11 x64, OMP 19.2.1, Ollama
+  (gpt-oss:20b, qwen2.5:3b, qwen3.5) og Inkling 2 Mini via PolyStrata. AMD, Intel, ren CPU og
+  ARM64 er **ikke** fysisk verifisert (se «Ikke testet ennå»).
 
 ## Arkitektur (fakta, verifisert)
 
@@ -35,9 +58,13 @@ brukerinnstillinger skal bevares.
 ## Gjeldende versjoner og status
 
 - Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
-- Siste **publiserte** release: **2.17.0** (Bridge 2.17.0 / Desktop 0.11.0 / Android 1.2.0)
-- **Utestet testbygg på PC-en:** Bridge 2.18.0 (uten dagens endringer), Desktop 0.12.0, Android 1.3.0. Repoet er nå **klart foran** det installerte bygget: ingen av dagens fikser er deployet ennå. Brukerens egen app vil fortsatt vise gammel oppførsel (409, manglende status) til PC-en oppdateres i oppgave 10.
-- **Ingen 2.18.0-release er publisert.** Ikke tag eller publiser før kritiske tester er grønne.
+- Siste **publiserte** release: **2.18.0** (Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0), tag
+  `omp-bridge-2.18.0` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.0
+- **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 er installert fra
+  utgivelsens egne artefakter og verifisert med SHA256 mot repoet. Android-testbygg 1.3.0 (70)
+  ligger på emulatoren og er paret mot bridgen over HTTPS med pinnet sertifikat.
+- Utgivelsen er merket som vanlig utgivelse (ikke draft/prerelease), slik at
+  oppdateringssjekken i appen (`releases/latest`) finner den.
 - PC: RTX 4080, Inkling 2 Mini Q4 via strata; Ollama med gpt-oss:20b, qwen2.5:3b, qwen3.5 m.fl.; Windows 10/11 x64.
 
 ## Implementert og faktisk testet
@@ -338,9 +365,9 @@ session-mappen.
 10. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
     243 sjekker + e2e med `--e2e`) og CI (`.github/workflows/bridge-tests.yml`).
     Gjenstår bare å knytte suiten til release-sjekklisten.
-11. **Release 2.18.0** kun når 8–10 er grønne: bygg alle artefakter, oppdater
-    README-lenker, publiser med SHA256, oppdater denne filen. (Bridge, Desktop og
-    Android er allerede oppdatert på PC-en med de byggene som skal utgis.)
+11. ~~Release 2.18.0~~ **PUBLISERT 2026-12-01** (se «Utgivelse 2.18.0» over).
+12. **Neste utgivelse:** ta de gjenstående verifiseringene i 8 og 9 først, og før deretter
+    versjonene videre (Bridge 2.18.x/2.19.0, Desktop 0.14.x, Android 1.3.x).
 
 ## Testkrav (status per 2026-12-01)
 

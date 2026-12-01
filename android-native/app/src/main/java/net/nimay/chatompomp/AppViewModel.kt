@@ -2372,7 +2372,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (latest != null && latest != BuildConfig.VERSION_NAME) {
                     updateTag = latest
-                    updateStatus = "Ny versjon latest tilgjengelig"
+                    updateStatus = "Ny versjon $latest tilgjengelig"
                 } else {
                     updateStatus = "Du kjører nyeste versjon"
                 }

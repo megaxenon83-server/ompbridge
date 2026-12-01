@@ -12,10 +12,12 @@ Use Oh My Pi on Windows and continue the same project conversation on Android. O
 
 | Component | What it does |
 | --- | --- |
-| [OMP Bridge 2.9.62 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Bridge-Setup-2.9.62.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. |
-| [OMP Desktop 0.8.28 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Desktop-Setup-0.8.28-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
-| [OMP Desktop 0.8.28 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Desktop-0.8.28-win-x64.zip) | Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
-| [Chat OMP OMP 0.2.28 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/Chat-OMP-OMP-Android-0.2.28.apk) | Continue conversations, review edits, and manage project folders from your phone. |
+| [OMP Bridge 2.18.0 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/OMP-Bridge-Setup-2.18.0.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. Can install Oh My Pi (OMP) for you. |
+| [OMP Desktop 0.14.0 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/OMP-Desktop-Setup-0.14.0-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
+| [OMP Desktop 0.14.0 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/OMP-Desktop-0.14.0-win-x64.zip) | Portable ZIP. Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
+| [Chat OMP OMP 1.3.0 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/Chat-OMP-OMP-Native-1.3.0.apk) | Continue conversations, review edits, and manage project folders from your phone. |
+| [SHA256SUMS.txt](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/SHA256SUMS.txt) | Checksums for every file above. |
+| [All releases](https://github.com/megaxenon83-server/ompbridge/releases/latest) | Previous versions and the source archive. |
 
 Current Desktop and Android build sources are in [clients](clients). Bridge and the Windows installers are in [windows](windows), and the Docker relay is in [chatompompwol](chatompompwol). See the [build instructions](clients/README.md).
 
@@ -27,8 +29,8 @@ The Bridge installer runs the compatibility check before it copies files. It fin
 
 ## Get started
 
-1. Install Node.js 22 or newer and [Oh My Pi](https://github.com/can1357/oh-my-pi) on Windows. Install Git to use Git tracking and review.
-2. Run the Bridge installer. New installs and upgrades use port **27778**. Upgrades preserve the pairing credential. Re-pair Android if the port changed.
+1. Run the Bridge installer on Windows. It downloads Node.js 22 itself when the machine has none, and it can download and install [Oh My Pi](https://github.com/can1357/oh-my-pi) as part of the setup. Install Git to use Git tracking and review.
+2. The Bridge listens on port **27778** (HTTP) and **27779** (HTTPS). New installs and upgrades preserve the pairing credential and the existing configuration, so paired phones keep working. If Oh My Pi is missing later, both apps offer an **Install OMP** button.
 3. Extract OMP Desktop and open **Innstillinger → Tilkobling → Vis QR-kode** (Settings → Connection → Show QR code). Choose the PC address that your phone can reach.
 4. Install the APK, open Chat OMP OMP, and scan the code from the same trusted network or VPN.
 
@@ -94,7 +96,26 @@ Shutdown and wake were confirmed from Android on a physical Windows PC. After se
 
 [Installation](docs/INSTALL.md) · [Project panel](docs/PROJECT-PANEL.md) · [FAQ](docs/FAQ.md) · [Security](SECURITY.md) · [Build the installer](docs/BUILDING.md)
 
-Use Bridge on a trusted private network or VPN. Keep the Bridge port off the public internet.
+## Tested hardware and software
+
+| Configuration | Status |
+| --- | --- |
+| Windows 11 x64, NVIDIA GeForce RTX 4080 | **Tested** (Bridge, Desktop and Android; Inkling 2 Mini via PolyStrata and Ollama gpt-oss:20b / qwen2.5:3b / qwen3.5) |
+| Oh My Pi 19.2.1 on Windows x64 | **Tested** (RPC mode, sessions, aborts, reconnects) |
+| Ollama (local) | **Tested** |
+| AMD GPU | Vendor detection and engine recommendation unit-tested; **not physically verified** |
+| Intel GPU | Vendor detection and engine recommendation unit-tested; **not physically verified** |
+| CPU only | Engine recommendation unit-tested; **not physically verified** |
+| Windows ARM64 | Not tested |
+| Clean Windows install with UAC/firewall/uninstall | First run, start/stop and packaging are automated; the full installer run on a fresh machine is still outstanding |
+
+## HTTP and TLS
+
+- **HTTP stays available**: port 27778 works exactly as before, and existing pairings continue to use it. Nothing has to be re-paired to upgrade.
+- **HTTPS is optional and on by default**: the Bridge creates a self-signed certificate on first start and listens on port 27779. Its SHA-256 fingerprint travels in the pairing payload, and both apps accept only that certificate (certificate pinning). Turn it off with `"tls": false` in `bridge/config.json`; HTTP keeps working either way.
+- If a firewall blocks 27779, pair with the plain `omp2://…:27778?token=…` link that `/api/pairing` also returns.
+
+Use Bridge on a trusted private network or VPN. Keep the Bridge ports off the public internet.
 
 ## Krav
 
