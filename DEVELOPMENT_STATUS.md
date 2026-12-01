@@ -64,6 +64,22 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   (gpt-oss:20b, qwen2.5:3b, qwen3.5) og Inkling 2 Mini via PolyStrata. AMD, Intel, ren CPU og
   ARM64 er **ikke** fysisk verifisert (se «Ikke testet ennå»).
 
+## Venstremenyen: fire layoutvalg (under arbeid, ikke publisert)
+
+- **Innstillinger → Layout** i begge appene: Klassisk (standard) · Rolig liste · Prosjekt først ·
+  Arbeidsbenk. Valget lagres i `settings.json` (Desktop) og SharedPreferences (Android) og
+  treffer umiddelbart, uten omstart.
+- Desktop: `SidebarLayout.kt` (enum med id/tittel/hint), `SidebarLayouts.kt` (tre varianter som
+  gjenbruker `SessionRow`, `SectionLabel`, `SidebarFooter` og `rowHover` fra `Shell.kt`),
+  `LayoutDialog` med miniatyrforhåndsvisning av hver variant.
+- Android: `SidebarLayout.kt`, `DrawerLayouts.kt` (tre varianter som gjenbruker `SessionRow` med
+  meny/omdøping/sletting og `DrawerNavRow`), `DrawerContent` er delt i en dispatcher + `DrawerClassic`
+  slik at omdøp/slett-dialogene finnes på ett sted.
+- Ingen bridge-, API- eller dataendringer. Versjoner: Desktop **0.15.0**, Android **1.4.0 (71)**.
+- **Verifisert:** alle fire varianter fotografert på begge plattformer; bytte live i Innstillinger
+  virker (Desktop skrev `sidebarLayout: arbeidsbenk` til `settings.json`, Android byttet drawer
+  uten omstart); Desktop 0.15.0 installert og startet i lagret layout med bevart paring over HTTPS.
+
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |
@@ -82,6 +98,8 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
 - Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
 - Siste **publiserte** release: **2.18.0** (Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0), tag
   `omp-bridge-2.18.0` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.0
+- **Nyere klienter på PC-en etter utgivelsen:** Desktop 0.15.0 og Android 1.4.0 (debug) med
+  layoutvalg er installert etter 2.18.0; bridgen er fortsatt den publiserte 2.18.0.
 - **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 ble installert fra
   filene **lastet ned fra GitHub** (ikke fra build-mappa), og installert innhold er
   hash-verifisert: alle bridge-moduler identiske med repoet, og Desktop-jaren

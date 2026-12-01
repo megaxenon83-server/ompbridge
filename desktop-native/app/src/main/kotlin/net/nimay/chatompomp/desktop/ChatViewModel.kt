@@ -105,6 +105,9 @@ class ChatViewModel {
         private set
     var lang by mutableStateOf(AppLang.NB)
         private set
+    /** Settings → Layout. Remembered in settings.json. */
+    var sidebarLayout by mutableStateOf(SidebarLayout.KLASSISK)
+        private set
     var pinned by mutableStateOf<Set<String>>(emptySet())
         private set
     var seenCounts by mutableStateOf<Map<String, Int>>(emptyMap())
@@ -210,6 +213,7 @@ class ChatViewModel {
     init {
         themeId = prefs.themeId()
         lang = prefs.lang()
+        sidebarLayout = SidebarLayout.from(prefs.sidebarLayout())
         pinned = prefs.pinned()
         chatMode = prefs.string("chatMode", "build").takeIf { it in CHAT_MODES } ?: "build"
         chatLight = prefs.bool("chatLight", false)
@@ -1741,6 +1745,11 @@ class ChatViewModel {
     fun selectLang(value: AppLang) {
         lang = value
         prefs.put("lang", value.name)
+    }
+
+    fun chooseSidebarLayout(layout: SidebarLayout) {
+        sidebarLayout = layout
+        prefs.saveSidebarLayout(layout.id)
     }
 
     fun updateDraft(value: String) {

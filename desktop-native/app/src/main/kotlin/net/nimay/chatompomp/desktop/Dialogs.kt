@@ -360,7 +360,7 @@ fun NewChatDialog(vm: ChatViewModel, onClose: () -> Unit) {
 
 /** Chat settings: language, theme, model and the bridge we are connected to. */
 @Composable
-fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit, onOpenQr: () -> Unit) {
+fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit, onOpenQr: () -> Unit, onOpenLayout: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -408,6 +408,21 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenLayout() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Layout", "Layout"), modifier = Modifier.weight(1f))
+                    Text(
+                        vm.sidebarLayout.title(vm.lang),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp))
                 }
                 Row(
                     Modifier.fillMaxWidth()
@@ -644,4 +659,141 @@ fun ArchiveDialog(vm: ChatViewModel, session: SessionInfo, onClose: () -> Unit) 
         },
         dismissButton = { TextButton(onClick = onClose) { Text(t("Avbryt", "Cancel")) } },
     )
+}
+
+
+/**
+ * Settings → Layout. Each option shows a miniature of the sidebar it produces,
+ * the name and one sentence about when it is the better choice.
+ */
+@Composable
+fun LayoutDialog(vm: ChatViewModel, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.width(520.dp),
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Text(t("Layout", "Layout"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    t(
+                        "Velg hvordan venstremenyen skal se ut. Valget lagres og gjelder fra neste gang appen åpnes.",
+                        "Choose how the sidebar looks. The choice is saved and applies from the next launch.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(14.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SidebarLayout.entries.forEach { layout ->
+                        LayoutOptionRow(
+                            layout = layout,
+                            selected = vm.sidebarLayout == layout,
+                            theme = vm.theme,
+                            lang = vm.lang,
+                        ) { vm.chooseSidebarLayout(layout) }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onClose) { Text(t("Lukk", "Close")) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayoutOptionRow(layout: SidebarLayout, selected: Boolean, theme: ThemeSpec, lang: AppLang, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) theme.brand.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .border(
+                width = 1.dp,
+                color = if (selected) theme.brand.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LayoutMiniature(layout, theme)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(layout.title(lang), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                layout.hint(lang),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(Icons.Filled.Check, contentDescription = null, tint = theme.brand, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** A 72×52 sketch of the layout: bars are rows, squares are project tiles. */
+@Composable
+private fun LayoutMiniature(layout: SidebarLayout, theme: ThemeSpec) {
+    val line = theme.muted.copy(alpha = 0.45f)
+    val strong = theme.muted.copy(alpha = 0.8f)
+    @Composable fun bar(width: Float, color: androidx.compose.ui.graphics.Color = line, height: Int = 4) = Box(
+        Modifier.fillMaxWidth(width).height(height.dp).clip(RoundedCornerShape(2.dp)).background(color),
+    )
+    Box(
+        Modifier.width(72.dp).height(52.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(theme.sidebar)
+            .border(1.dp, theme.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+            .padding(6.dp),
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            when (layout) {
+                SidebarLayout.KLASSISK -> {
+                    bar(1f, strong, 5)
+                    bar(0.85f)
+                    bar(0.7f)
+                    bar(0.9f)
+                    bar(0.6f)
+                    bar(0.75f)
+                }
+                SidebarLayout.LISTE -> {
+                    bar(1f, strong, 5)
+                    bar(0.75f)
+                    Spacer(Modifier.height(2.dp))
+                    bar(0.95f)
+                    bar(0.8f)
+                    bar(0.9f)
+                }
+                SidebarLayout.PROSJEKT -> {
+                    bar(1f, strong, 5)
+                    bar(0.9f)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.width(6.dp).height(4.dp).clip(RoundedCornerShape(1.dp)).background(line))
+                        bar(0.7f)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.width(6.dp).height(4.dp).clip(RoundedCornerShape(1.dp)).background(line))
+                        bar(0.6f)
+                    }
+                    bar(0.85f)
+                }
+                SidebarLayout.ARBEIDSBENK -> {
+                    bar(1f, strong, 5)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.weight(1f).height(12.dp).clip(RoundedCornerShape(3.dp)).background(line))
+                        Box(Modifier.weight(1f).height(12.dp).clip(RoundedCornerShape(3.dp)).background(line))
+                    }
+                    bar(0.95f)
+                    bar(0.8f)
+                }
+            }
+        }
+    }
 }

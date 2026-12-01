@@ -82,6 +82,14 @@ class Prefs {
 
     fun themeId(): String = string("themeId", "nimay")
 
+    /** Settings → Layout: klassisk, liste, prosjekt eller arbeidsbenk. */
+    fun sidebarLayout(): String = string("sidebarLayout", "klassisk")
+
+    fun saveSidebarLayout(id: String) {
+        data.put("sidebarLayout", id)
+        flush()
+    }
+
     fun lang(): AppLang = runCatching { AppLang.valueOf(string("lang", "NB")) }.getOrDefault(AppLang.NB)
 
     fun windowWidth(): Int = int("windowWidth", 1180)

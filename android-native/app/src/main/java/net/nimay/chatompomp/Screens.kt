@@ -359,7 +359,7 @@ fun MainApp(vm: AppViewModel) {
 }
 
 @Composable
-private fun sessionGroup(updatedAt: Long): String {
+internal fun sessionGroup(updatedAt: Long): String {
     val now = System.currentTimeMillis()
     val day = 86_400_000L
     return when {
@@ -419,7 +419,7 @@ private fun SidebarIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, l
 }
 
 @Composable
-private fun SessionRow(
+internal fun SessionRow(
     vm: AppViewModel,
     session: SessionInfo,
     showProject: Boolean,
@@ -495,6 +495,57 @@ private fun SessionRow(
 
 @Composable
 private fun DrawerContent(
+    vm: AppViewModel,
+    drawerState: androidx.compose.material3.DrawerState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onOpenScreen: (String) -> Unit,
+    onNewChat: () -> Unit,
+    onPcs: () -> Unit,
+) {
+    var menuFor by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<SessionInfo?>(null) }
+    var deleteTarget by remember { mutableStateOf<SessionInfo?>(null) }
+    val closeDrawer: () -> Unit = { scope.launch { drawerState.close() } }
+
+    when (vm.drawerLayout) {
+        SidebarLayout.KLASSISK -> DrawerClassic(vm, drawerState, scope, onOpenScreen, onNewChat, onPcs)
+        SidebarLayout.LISTE -> DrawerList(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
+        SidebarLayout.PROSJEKT -> DrawerProjectFirst(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
+        SidebarLayout.ARBEIDSBENK -> DrawerWorkbench(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
+    }
+
+    renameTarget?.let { target ->
+        var name by remember(target.file) { mutableStateOf(target.title) }
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text(t("Endre navn", "Rename")) },
+            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(t("Navn", "Name")) }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = { vm.renameSession(target.file, name); renameTarget = null }, enabled = name.isNotBlank()) {
+                    Text(t("Lagre", "Save"))
+                }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(t("Slette samtalen?", "Delete this chat?")) },
+            text = { Text("«" + target.title + "» flyttes til papirkurven på PC-en.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteSession(target.file); deleteTarget = null }) {
+                    Text(t("Slett", "Delete"))
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+}
+
+/** The drawer the app shipped with before Settings → Layout existed. */
+@Composable
+private fun DrawerClassic(
     vm: AppViewModel,
     drawerState: androidx.compose.material3.DrawerState,
     scope: kotlinx.coroutines.CoroutineScope,
@@ -625,31 +676,6 @@ private fun DrawerContent(
             DrawerNavRow(Icons.Filled.Build, t("Verktøy", "Tools")) { openScreen("tools") }
             DrawerNavRow(Icons.Filled.Settings, t("Innstillinger", "Settings")) { openScreen("settings") }
         }
-    }
-    renameTarget?.let { target ->
-        var name by remember(target.file) { mutableStateOf(target.title) }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text(t("Endre navn", "Rename")) },
-            text = { OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(t("Navn", "Name")) }, singleLine = true) },
-            confirmButton = {
-                TextButton(onClick = { vm.renameSession(target.file, name); renameTarget = null }, enabled = name.isNotBlank()) {
-                    Text(t("Lagre", "Save"))
-                }
-            },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(t("Avbryt", "Cancel")) } },
-        )
-    }
-    deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(t("Slette samtalen?", "Delete this chat?")) },
-            text = { Text("«${target.title}» flyttes til papirkurven på PC-en.") },
-            confirmButton = {
-                TextButton(onClick = { vm.deleteSession(target.file); deleteTarget = null }) { Text(t("Slett", "Delete")) }
-            },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(t("Avbryt", "Cancel")) } },
-        )
     }
 }
 
@@ -2444,6 +2470,33 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
                 Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("LAYOUT", "LAYOUT"))
+            SidebarLayout.entries.forEach { layout ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { vm.chooseDrawerLayout(layout) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            vm.tr(layout.title(false), layout.title(true)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (vm.drawerLayout == layout) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                        Text(
+                            vm.tr(layout.hint(false), layout.hint(true)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (vm.drawerLayout == layout) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = vm.theme.brand, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Label(t("KONTEKST", "CONTEXT"))
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Light context", "Light context"), modifier = Modifier.weight(1f))
@@ -2597,7 +2650,7 @@ private fun Label(text: String) {
 }
 
 @Composable
-private fun DrawerNavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+internal fun DrawerNavRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))

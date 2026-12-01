@@ -116,6 +116,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var lang by mutableStateOf(AppLang.NB)
         private set
+    /** Settings → Layout. Remembered in SharedPreferences. */
+    var drawerLayout by mutableStateOf(SidebarLayout.KLASSISK)
+        private set
     var contextTokens by mutableStateOf(0)
     var contextNoticeLevel by mutableStateOf("")
     var contextNoticeText by mutableStateOf("")
@@ -196,6 +199,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         themeId = bridge.loadThemeId()
         lang = runCatching { AppLang.valueOf(bridge.loadLang()) }.getOrDefault(AppLang.NB)
+        drawerLayout = SidebarLayout.from(bridge.loadDrawerLayout())
         chatMode = bridge.loadChatMode().takeIf { it in CHAT_MODES } ?: "build"
         chatLight = bridge.loadChatLight()
         pinned = bridge.pinnedFiles()
@@ -2072,6 +2076,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun selectLang(value: AppLang) {
         lang = value
         bridge.saveLang(value.name)
+    }
+
+    fun chooseDrawerLayout(layout: SidebarLayout) {
+        drawerLayout = layout
+        bridge.saveDrawerLayout(layout.id)
     }
 
     fun tr(nb: String, en: String): String = if (lang == AppLang.EN) en else nb

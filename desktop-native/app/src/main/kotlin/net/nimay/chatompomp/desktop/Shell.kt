@@ -103,7 +103,7 @@ import java.util.Locale
 
 // ------------------------------------------------------------------ tokens
 
-private object Ui {
+internal object Ui {
     val SidebarWidth = 264.dp
     val TopBarHeight = 56.dp
     val ContentMax = 760.dp
@@ -140,6 +140,7 @@ fun CodexShell(
     var showNew by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
+    var showLayout by remember { mutableStateOf(false) }
     var showNewProject by remember { mutableStateOf(false) }
     var showProviders by remember { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
@@ -148,8 +149,9 @@ fun CodexShell(
     vm.approval?.let { ApprovalDialog(vm, it) }
     if (showModel) ModelDialog(vm) { showModel = false }
     if (showNew) NewChatDialog(vm) { showNew = false }
-    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true }, { showSettings = false; showProviders = true }, { showSettings = false; showModels = true }, { showSettings = false; showQr = true })
+    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true }, { showSettings = false; showProviders = true }, { showSettings = false; showModels = true }, { showSettings = false; showQr = true }, { showSettings = false; showLayout = true })
     if (showTheme) ThemeDialog(vm) { showTheme = false }
+    if (showLayout) LayoutDialog(vm) { showLayout = false }
     if (showNewProject) NewProjectDialog(vm) { showNewProject = false }
     if (showProviders) ProvidersDialog(vm) { showProviders = false }
     if (showModels) ModelsDialog(vm) { showModels = false }
@@ -498,7 +500,7 @@ private fun WindowButton(
 }
 /** Hover support for the sidebar rows: the same elevated tone on every row. */
 @Composable
-private fun rowHover(): MutableInteractionSource {
+internal fun rowHover(): MutableInteractionSource {
     val source = remember { MutableInteractionSource() }
     return source
 }
@@ -507,6 +509,25 @@ private fun rowHover(): MutableInteractionSource {
 
 @Composable
 private fun CodexSidebar(
+    vm: ChatViewModel,
+    screen: String,
+    onGo: (String) -> Unit,
+    onNew: () -> Unit,
+    onSettings: () -> Unit,
+    onPalette: () -> Unit,
+    onNewProject: () -> Unit,
+) {
+    when (vm.sidebarLayout) {
+        SidebarLayout.KLASSISK -> SidebarClassic(vm, screen, onGo, onNew, onSettings, onPalette, onNewProject)
+        SidebarLayout.LISTE -> SidebarList(vm, screen, onGo, onNew, onSettings, onPalette, onNewProject)
+        SidebarLayout.PROSJEKT -> SidebarProjectFirst(vm, screen, onGo, onNew, onSettings, onPalette, onNewProject)
+        SidebarLayout.ARBEIDSBENK -> SidebarWorkbench(vm, screen, onGo, onNew, onSettings, onPalette, onNewProject)
+    }
+}
+
+/** The sidebar the app shipped with before Settings → Layout existed. */
+@Composable
+private fun SidebarClassic(
     vm: ChatViewModel,
     screen: String,
     onGo: (String) -> Unit,
@@ -596,7 +617,7 @@ private fun CodexSidebar(
 }
 
 @Composable
-private fun SectionLabel(label: String, theme: ThemeSpec) {
+internal fun SectionLabel(label: String, theme: ThemeSpec) {
     Text(
         label,
         color = theme.muted,
@@ -638,7 +659,7 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
 }
 
 @Composable
-private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean, onOpen: () -> Unit = {}) {
+internal fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean, onOpen: () -> Unit = {}) {
     val theme = vm.theme
     val hoverSource = rowHover()
     val hovered by hoverSource.collectIsHoveredAsState()
@@ -679,7 +700,7 @@ private fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean,
 }
 
 @Composable
-private fun SidebarFooter(
+internal fun SidebarFooter(
     theme: ThemeSpec,
     screen: String,
     onGo: (String) -> Unit,
@@ -1697,7 +1718,7 @@ private fun PaletteRow(theme: ThemeSpec, label: String, icon: ImageVector, onCli
 
 // ------------------------------------------------------------------ helpers
 
-private fun groupSessions(sessions: List<SessionInfo>): List<Pair<String, List<SessionInfo>>> {
+internal fun groupSessions(sessions: List<SessionInfo>): List<Pair<String, List<SessionInfo>>> {
     if (sessions.isEmpty()) return emptyList()
     val now = System.currentTimeMillis()
     val day = 86_400_000L

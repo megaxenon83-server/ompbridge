@@ -1,3 +1,25 @@
+## Desktop 0.15.0 / Android 1.4.0 (ikke publisert) — fire layoutvalg for venstremenyen
+
+Venstremenyen kan nå velges under **Innstillinger → Layout** i begge appene. Valget lagres
+lokalt (`settings.json` på PC-en, SharedPreferences på Android) og slår inn med en gang, uten
+omstart. Klassisk er fortsatt standard, så ingenting endrer seg for den som ikke velger.
+
+- **Klassisk** — slik menyen har vært: prosjekter, samtaler og verktøy.
+- **Rolig liste** — én liste sortert etter tid (I dag / I går / Siste 7 dager / Eldre), med
+  prosjektet som filter øverst. Fanene og de faste prosjekttallene er borte.
+- **Prosjekt først** — prosjektet er inngangen: det aktive prosjektet folder seg ut med sine
+  samtaler, de andre ligger sammenklappet med ulest-merke. «Nylig» øverst for å hoppe tilbake.
+- **Arbeidsbenk** — kommandofelt øverst (søk/hopp/ny samtale), festede prosjekter som fliser,
+  aktive samtaler under, og PC-status nederst.
+
+Begge appene deler samme fire id-er (`klassisk`, `liste`, `prosjekt`, `arbeidsbenk`), så
+lagringsformatet er likt og en framtidig synk er mulig. Implementasjonen er ren layout: ingen
+endringer i bridge, API, samtaledata eller varsler.
+
+Verifisert med skjermbilde av alle fire varianter på begge plattformer, og ved å bytte layout
+live i Innstillinger (Desktop: Lagringsfilen fikk `sidebarLayout`; Android: drawer-en byttet uten
+omstart).
+
 ## Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0 — sesjonen låser seg ikke lenger
 
 **Kritisk feil rettet:** etter et vellykket svar kunne sesjonen bli stående som «opptatt»,

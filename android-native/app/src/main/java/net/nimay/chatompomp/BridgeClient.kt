@@ -189,6 +189,11 @@ class BridgeClient(private val context: Context) {
 
     fun loadThemeId(): String = prefs.getString("themeId", "nimay") ?: "nimay"
 
+    /** Settings → Layout: klassisk, liste, prosjekt eller arbeidsbenk. */
+    fun loadDrawerLayout(): String = prefs.getString("drawerLayout", "klassisk") ?: "klassisk"
+
+    fun saveDrawerLayout(id: String) { prefs.edit().putString("drawerLayout", id).apply() }
+
     fun saveThemeId(id: String) { prefs.edit().putString("themeId", id).apply() }
 
     fun loadChatMode(): String = prefs.getString("chatMode", "build") ?: "build"
