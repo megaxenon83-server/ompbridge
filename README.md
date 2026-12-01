@@ -19,7 +19,7 @@ Use Oh My Pi on Windows and continue the same project conversation on Android. O
 | [SHA256SUMS.txt](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.18.0/SHA256SUMS.txt) | Checksums for every file above. |
 | [All releases](https://github.com/megaxenon83-server/ompbridge/releases/latest) | Previous versions and the source archive. |
 
-Current Desktop and Android build sources are in [clients](clients). Bridge and the Windows installers are in [windows](windows), and the Docker relay is in [chatompompwol](chatompompwol). See the [build instructions](clients/README.md).
+Bridge and the Windows installers are in [windows](windows), OMP Desktop in [desktop-native](desktop-native), Chat OMP OMP for Android in [android-native](android-native), and the Docker relay in [chatompompwol](chatompompwol). See the [build instructions](docs/BUILDING.md) and the [release procedure](RELEASE.md).
 
 ## PolyStrata
 

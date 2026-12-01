@@ -3,9 +3,10 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 — **2.18.0 er publisert** (Bridge 2.18.0 / Desktop 0.14.0 /
-Android 1.3.0). Fysisk AMD/Intel/CPU-test og full ren Windows-VM-installasjon er
-dokumentert som gjenstående verifisering og blokkerte ikke utgivelsen.
+Sist oppdatert: 2026-12-01 — **2.18.0 er publisert og verifisert**: alle seks filene er
+lastet opp, kontrollert nedlastbare med riktig størrelse, og PC-en kjører de publiserte
+byggene. Fysisk AMD/Intel/CPU-test og full ren Windows-VM-installasjon står som
+dokumentert gjenstående verifisering (blokkerte ikke utgivelsen).
 
 ## Produktvisjon (uforhandlet)
 
@@ -20,6 +21,17 @@ brukerinnstillinger skal bevares.
 
 ## Utgivelse 2.18.0 (publisert)
 
+- **Utgivelse:** https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.0
+- **Tag:** `omp-bridge-2.18.0` → commit `8dc5148`, pushet til `main` samtidig
+- **Status:** publisert som vanlig utgivelse (`draft=false`, `prerelease=false`,
+  `make_latest=true`), publisert 2026-12-01 15:27 UTC
+- **Verifisert etter opplasting:** alle seks assets svarte HTTP 200 med byte-størrelse lik
+  den lokale fila (12 071 279 / 2 223 342 / 100 288 053 / 97 459 289 / 5 884 820 / 489 byte).
+  Nedlastet på nytt fra GitHub og sammenlignet med SHA256: **identiske**.
+- **Oppdateringssjekken i appen** leser `releases/latest` og regex
+  `Chat-OMP-OMP-Native-([0-9.]+)\.apk`; den finner `1.3.0`, som er appens egen versjon, og
+  viser «Du kjører nyeste versjon».
+
 | Artefakt | Fil |
 |---|---|
 | Bridge-installer | `OMP-Bridge-Setup-2.18.0.exe` |
@@ -28,6 +40,16 @@ brukerinnstillinger skal bevares.
 | Android (signert) | `Chat-OMP-OMP-Native-1.3.0.apk` (versionCode 70, samme signeringssertifikat som 1.2.0) |
 | Kildekode | `OMP-Suite-2.18.0-source.zip` (git archive av taggen) |
 | Sjekksummer | `SHA256SUMS.txt` |
+
+SHA256 for de publiserte filene:
+
+```
+37698be774c53559c951b7d78c8a7adb3312ae02e82f81bc7b997c5c8442504f  Chat-OMP-OMP-Native-1.3.0.apk
+b6e669f7ddf46bfe7a421d9394980170b110f0adab7ff501b2518c3f7ecc1407  OMP-Bridge-Setup-2.18.0.exe
+e28efb93460b5eb813b0d4e3cf866de539863c7356a27c1e6e7b5c89102a15c9  OMP-Desktop-0.14.0-win-x64.zip
+b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Setup-0.14.0-win-x64.exe
+4118366cc313bedf961466eca1d60895a70f55ede544cabdf1562a8a575f8d33  OMP-Suite-2.18.0-source.zip
+```
 
 - Publisert med `scripts/publish-release.mjs`: tagges, lastes opp via GitHub API, og hver
   fil kontrolleres med HTTP HEAD etterpå (status + størrelse).
@@ -60,9 +82,14 @@ brukerinnstillinger skal bevares.
 - Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
 - Siste **publiserte** release: **2.18.0** (Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0), tag
   `omp-bridge-2.18.0` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.0
-- **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 er installert fra
-  utgivelsens egne artefakter og verifisert med SHA256 mot repoet. Android-testbygg 1.3.0 (70)
-  ligger på emulatoren og er paret mot bridgen over HTTPS med pinnet sertifikat.
+- **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 ble installert fra
+  filene **lastet ned fra GitHub** (ikke fra build-mappa), og installert innhold er
+  hash-verifisert: alle bridge-moduler identiske med repoet, og Desktop-jaren
+  `app-f4331f9c….jar` identisk med den bygde. `config.json`, `bridge\tls\` og
+  `settings.json` (paring over HTTPS med pinnet sertifikat, tema) ble bevart.
+  Den **publiserte** APK-en (`net.nimay.chatompomp`, versionCode 70) er installert på
+  emulatoren og starter; debug-bygget `…​.voice` er fortsatt paret mot bridgen over HTTPS.
+  Ingen samtaler, prosjekter eller innstillinger gikk tapt i oppgraderingen.
 - Utgivelsen er merket som vanlig utgivelse (ikke draft/prerelease), slik at
   oppdateringssjekken i appen (`releases/latest`) finner den.
 - PC: RTX 4080, Inkling 2 Mini Q4 via strata; Ollama med gpt-oss:20b, qwen2.5:3b, qwen3.5 m.fl.; Windows 10/11 x64.
