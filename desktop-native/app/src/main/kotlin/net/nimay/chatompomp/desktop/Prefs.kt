@@ -62,17 +62,19 @@ class Prefs {
     fun pairing(): Pairing? {
         val origin = string("origin").trim()
         val token = string("credential").trim()
-        return if (origin.isNotBlank() && token.isNotBlank()) Pairing(origin, token) else null
+        val fingerprint = string("fingerprint").trim()
+        return if (origin.isNotBlank() && token.isNotBlank()) Pairing(origin, token, fingerprint) else null
     }
 
     fun savePairing(pairing: Pairing) {
-        data.put("origin", pairing.origin).put("credential", pairing.token)
+        data.put("origin", pairing.origin).put("credential", pairing.token).put("fingerprint", pairing.fingerprint)
         flush()
     }
 
     fun clearPairing() {
         data.remove("origin")
         data.remove("credential")
+        data.remove("fingerprint")
         flush()
     }
 

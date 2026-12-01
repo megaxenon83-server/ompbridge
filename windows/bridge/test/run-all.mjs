@@ -19,6 +19,7 @@ const withE2e = process.argv.includes("--e2e");
 const suites = [
   ["loop-guard.test.mjs", "Løkkevakt (enhet)"],
   ["api.test.mjs", "HTTP-flate (auth, health, pairing)"],
+  ["tls.test.mjs", "TLS og sertifikat-pinning"],
   ["omp-install.test.mjs", "Guidet OMP-installasjon"],
   ["turn.test.mjs", "Tur-livssyklus (protokoll)"],
 ];

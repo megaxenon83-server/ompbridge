@@ -3,9 +3,9 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 (P0, guidet OMP-installasjon, UI-innstillinger og
-UI-verifisering på begge klienter er ferdig og testet; ren Windows-installasjon,
-TLS, maskinvareverifisering og release gjenstår)
+Sist oppdatert: 2026-12-01 (P0 + TLS med pinning ferdig og testet; Bridge, Desktop og
+Android er oppdatert til samsvarende, hash-verifiserte testbygg på PC-en. Ren
+Windows-installasjon, universell maskinvareverifisering og release gjenstår)
 
 ## Produktvisjon (uforhandlet)
 
@@ -25,6 +25,7 @@ brukerinnstillinger skal bevares.
 | OMP Bridge | Node ESM, `windows/bridge/omp-bridge.mjs`, HTTP/SSE på port 27778 (konfigurerbar), bearer-token i `%LOCALAPPDATA%\Nimay\OMPBridge\bridge\config.json` |
 | OMP (agent) | Ekstern binær `omp.exe` (i dag 19.2.1 på PC-en, 19.4.0 er nyeste). Oppdages via `OMP_BIN`, `omp-bin.txt`, vår egen `<app>\omp\omp.exe`, PATH, npm/bun, `%LOCALAPPDATA%\omp`. `PI_CODING_AGENT_DIR` styrer agentkatalogen (testene bruker det til full isolasjon) |
 | OMP-installasjon | Offisiell byggeserver `https://build.stencil.so/api/products/omp/latest/<target>?channel=stable` → `{version, file.sha256, file.size, download}`. Bridgen laster ned, verifiserer SHA256 og legger binæren i `<app>\omp` |
+| TLS | Egen selvsignert sertifikat generert av `windows/bridge/tls.cjs` (ren Node, ingen OpenSSL/administrator) ved første start, lagret i `<bridge>\tls\`. HTTPS på `port + 1` (standard 27779), HTTP på 27778 beholdes. Fingeravtrykket (SHA-256) sendes i paringen; begge klientene pinner det. |
 | OMP Desktop | Kotlin 1.9.24 / Compose Multiplatform 1.6.11 / JDK 17, `desktop-native/`, pakke `net.nimay.chatompomp.desktop`, egen JVM bundlet |
 | Chat OMP OMP | Kotlin/Compose, `android-native/`, pakke `net.nimay.chatompomp`, minSdk 26, targetSdk 34 |
 | Inferensmotor (Inkling) | **strata-poly.exe** (PolyStrata), OpenAI-kompatibel server på :8080. «llama.cpp» er bare OMPs provider-etikett for API-dialekten |
@@ -145,6 +146,31 @@ samt `adb` mot emulatoren.
 **Rettet underveis:** Desktop-appen ignorerte `settings.json` hvis filen hadde BOM
 (Notepad/PowerShell skriver BOM) og mistet dermed paringen. `Prefs` stripper nå BOM.
 
+### TLS med sertifikat-pinning (FERDIG, testet)
+
+- `windows/bridge/tls.cjs` bygger X.509-sertifikatet direkte i DER (Node kan bare
+  lese sertifikater). Ingen OpenSSL, ingen administrator, ingen sertifikatstore —
+  det er kravet for at en ren Windows-maskin skal få TLS uten forutsetninger.
+  RSA-2048, SHA-256-signatur, SAN: `localhost`, maskinnavn, `<maskinnavn>.local`,
+  `127.0.0.1`, `::1`, gyldig i 10 år. **Ingen LAN-adresser i SAN** med vilje:
+  fingeravtrykket pinnes, og en DHCP-endring må ikke rotere sertifikatet og låse
+  ute alle parede telefoner.
+- Sertifikatet verifiseres med Nodes egen `X509Certificate` (selvsignatur,
+  nøkkelpar, SAN) før det tas i bruk; feiler det, fortsetter bridgen med HTTP.
+  Nøkkelen får innstrammet ACL på Windows (`icacls`).
+- Bridgen lytter på HTTPS på `port + 1` med samme API og WebSocket, og HTTP
+  beholdes på hovedporten (lokal maskin + allerede parede klienter).
+- `/api/pairing` returnerer `tls`, `httpsPort`, `fingerprint`, og
+  `securePayload` = `omp2://host:httpsPort?token=…&fp=<hex>`.
+  `payload` (HTTP-varianten) er uendret, så eldre klienter virker som før.
+- Klientene: paringslenke med `fp` gir `https://`-origin, og OkHttp får en
+  `X509TrustManager` som **bare** godtar sertifikatet med det pinnede
+  fingeravtrykket (samt `hostnameVerifier` som slipper gjennom, siden
+  selvsignerte sertifikater ikke har domenenavnet i kjeden). Pinningen gjelder
+  API-kall, SSE-strømmen og WebSocket. Uten pin stemmer ikke kjeden og
+  forbindelsen avvises — testet.
+- Brannmurregelen i installasjonsprogrammet dekker nå **27778-27779**.
+
 ### Løkkevakt (uendret kode, nå med committed enhetstest)
 
 `windows/bridge/loop-guard.cjs`: eksakt blokk (3× periode ≥120 tegn), eksakt linje
@@ -162,12 +188,13 @@ Målt kostnad: 0,002 ms (eksakt), 0,006 ms (nesten-lik) per kall.
 
 ## Testresultater (faktiske, kjørt 2026-12-01)
 
-### Regresjonssuite uten modell — `node test/run-all.mjs` — **150/150 bestått**
+### Regresjonssuite uten modell — `node test/run-all.mjs` — **173/173 bestått**
 
 | Suite | Innhold | Resultat |
 |---|---|---|
 | `loop-guard.test.mjs` | eksakt/nesten-lik/verktøy/legitim kode/ytelse | **25/25** |
 | `api.test.mjs` | auth, health, pairing, prosjekter, samtaler, feil, innstillinger | **25/25** |
+| `tls.test.mjs` | sertifikat uten avhengigheter, gjenbruk, HTTPS, QR-fingeravtrykk, avvisning uten pin | **23/23** |
 | `omp-install.test.mjs` | sjekksumfeil, vellykket install, «allerede installert», tvunget, ugyldig versjon | **27/27** |
 | `turn.test.mjs` | 20 meldinger uten 409, abort ×2, abort før token, stragglere, abort-ekko (Stopp → ny melding), feilramme, løkkevakt, heng, retry, innstillinger | **73/73** |
 
@@ -186,33 +213,49 @@ observert; **ingen falske heng-varsler**.
 - Bridge: `node --check` OK, alle suiter grønne.
 - Desktop: `gradle :app:compileKotlin` OK.
 - Android: `gradle :app:compileDebugKotlin` OK (SDK på `C:\Android`).
-- Bridge-installer: `ISCC.exe Setup.iss /DBridgeVersion=2.18.0` OK, 23 filer inkl.
-  `loop-guard.cjs` og `provider-catalog.cjs`.
+- Bridge-installer: `ISCC.exe Setup.iss /DBridgeVersion=2.18.0` OK, alle
+  `*.mjs`/`*.cjs`-moduler inkl. `tls.cjs`, `loop-guard.cjs`, `provider-catalog.cjs`.
+- Desktop-installer: `ISCC.exe DesktopSetup.iss /DDesktopVersion=0.14.0` OK.
+
+### Utplassering på PC-en (utført, hash-verifisert)
+
+| Produkt | Bygg | Verifisert |
+|---|---|---|
+| Bridge | 2.18.0 (installer bygget 15:19) | `omp-bridge.mjs` SHA256 `B5B9A3C1…` lik repoet; `tls.cjs` på plass; `/api/pairing` sier `tls=true`, `httpsPort=27779`; HTTPS svarer 200 og sertifikatets fingeravtrykk er identisk med QR-ens |
+| Desktop | 0.14.0 (installer bygget 15:19) | installert `app-<hash>.jar` har samme SHA256 som det bygde; `%LOCALAPPDATA%\OMPDesktop\settings.json` (paring, tema) urørt |
+| Android | 1.3.0 (versionCode 70) | `assembleDebug` → `adb install -r` (data bevart), ny APK med TLS-pinning |
+
+Installasjonene bruker Inno Setups oppgraderingsflyt: config, samtaler, prosjekter og
+innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
+`%LOCALAPPDATA%\Nimay\OMPBridge-backup-*.zip` (18 kildefiler + config).
 
 ### Ikke testet ennå
 
 - Ren Windows-installasjon (Windows Sandbox/VM), brannmur/UAC, QR-paring fra ren maskin.
 - Virkelig nedlasting fra byggeserveren (280 MB) — testet med falsk server; skjer i
   den rene installasjonen.
-- TLS med fingeravtrykk i QR og pinning.
-- AMD/Intel/ren CPU.
+- AMD/Intel/ren CPU (maskinvaredeteksjonen er verifisert på NVIDIA).
 - Android «Installer OMP»-knappen er vist, men selve nedlastingen er ikke kjørt fra
   telefonen (280 MB; API-flyten er testet).
+- TLS-pinning er verifisert i bridge + kompilert i begge klientene; en full
+  ende-til-ende-paring over HTTPS fra telefon/desktop mot en ekte LAN-adresse
+  gjenstår (se oppgave 8).
 
 ## Kjente feil / gjenstående risiko
 
-- **Installasjonen på PC-en er eldre enn repoet** — til den oppdateres vil brukerens
-  app fortsatt vise gammel oppførsel. Dette er oppgave 10.
 - `local-models.cjs` har `MANAGED_CONFIG` hardkodet til
   `C:\Opencode\Nimay AI control center\ornith-1.5-9b-sycl\managed-servers.json` —
   en maskinspesifikk sti i et universelt produkt. Må gjøres konfigurerbar
   (fallback: `~/.omp/agent/managed-servers.json`).
+- Desktop-oppgraderinger etterlater gamle `app-<hash>.jar` i installasjonsmappen
+  (Inno fjerner ikke omdøpte jar-filer); launcher-en bruker bare den i `.cfg`, men
+  mappen vokser. Bør ryddes med `[InstallDelete]`.
 - Guidet installasjon krever internett og tillit til `build.stencil.so` (samme kilde
   som OMPs egen installasjon bruker). Uten nett feiler jobben med tydelig melding.
 - Portbytte fra appen krever at bridgen startes på nytt på PC-en (ingen
   selv-restart ennå); klientene sier det i klartekst.
-- Desktop: syntetiske klikk treffer ikke alltid Innstillinger (PrintWindow gir av og
-  til gammel frame) — bruk `SetForegroundWindow` + tastaturnavigasjon.
+- `securePayload` bruker LAN-adressen i `omp2://`-skjemaet; IPv6-adresser med kolon
+  er ikke støttet i den lenken (gjelder også den gamle `payload`).
 - READMEs nedlastingslenker må peke på nyeste release ved hver utgivelse.
 
 ## Gjenstående oppgaver, prioritert
@@ -221,23 +264,24 @@ observert; **ingen falske heng-varsler**.
 2. ~~Aktivitetsbasert heng-deteksjon + status/fremdrift i begge klienter~~ **FERDIG**
 3. ~~Guidet automatisk OMP-installasjon (bridge, klienter, installer)~~ **FERDIG**
 4. ~~UI-konfigurasjon: port/API-adresser/standardmodell/resonneringsnivå~~ **FERDIG**
-5. **UI-tester på enhet:** Android «Prøv igjen» etter løkkevakt, fase/fremdrift under
-   en langsom tur, guided install-banner, PC-innstillinger; Desktop
-   resonneringsvelger (Lav/Normal/Høy), statuslinje, innstillingsdialog.
-6. **Ren Windows-installasjon** uten utviklingsverktøy/OMP (Windows Sandbox eller egen
+5. ~~UI-verifisering på enhet: fase/fremdrift, løkkevakt + «Prøv igjen», PC-innstillinger,
+   guidet install-banner (Android), statuslinje + innstillingsdialog (Desktop)~~ **FERDIG**
+6. ~~TLS med selvsignert sertifikat, fingeravtrykk i QR og pinning i begge klienter~~
+   **FERDIG** i bridge og klienter (kompilert); gjenstår ende-til-ende-paring over
+   HTTPS fra telefon mot en ekte LAN-adresse.
+8. **Ren Windows-installasjon** uten utviklingsverktøy/OMP (Windows Sandbox eller egen
    VM): installer → førstegangsoppsett → brannmur (UAC) → QR-paring fra Android →
-   oppdater → avinstaller → reinstaller. Dokumenter resultatet her.
-7. **Kryptert kommunikasjon:** TLS med selvsignert sertifikat ved første kjøring,
-   fingeravtrykk i QR, pinning i Android (custom TrustManager) og Desktop. HTTP kan
-   beholdes som fallback på lokal maskin, men aldri som eneste alternativ for LAN.
-8. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
+   oppdater → avinstaller → reinstaller. Dokumenter resultatet her. (Maskinen tillater
+   ikke å starte Sandbox/VM uten administrator, så dette må gjøres på en testmaskin
+   eller med hevede rettigheter.)
+9. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
    maskinspesifikke `MANAGED_CONFIG`-stien.
-9. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
-   150 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
-   og til release-sjekklisten.
-10. **Release 2.18.0** kun når 5–9 er grønne: bygg alle artefakter, oppdater
-    README-lenker, publiser med SHA256, **deploy til PC-en** (steget som gir brukeren
-    P0-fiksen), oppdater denne filen.
+10. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
+    173 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
+    og til release-sjekklisten.
+11. **Release 2.18.0** kun når 8–10 er grønne: bygg alle artefakter, oppdater
+    README-lenker, publiser med SHA256, oppdater denne filen. (Bridge, Desktop og
+    Android er allerede oppdatert på PC-en med de byggene som skal utgis.)
 
 ## Testkrav (status per 2026-12-01)
 
@@ -245,7 +289,7 @@ observert; **ingen falske heng-varsler**.
 |---|---|
 | 20 sammenhengende meldinger, ingen 409 | **Bestått** (fake + ekte OMP) |
 | Gjentatte avbrudd midt i generering, deretter ny melding | **Bestått** (3× ekte OMP, 2× fake) |
-| «Prøv igjen» etter løkkevakt: ny tur, banner borte | **Bestått i bridge**; klient-UI gjenstår (5) |
+| «Prøv igjen» etter løkkevakt: ny tur, banner borte | **Bestått** (Android-UI: banneret forsvant, ny tur startet) |
 | Modellbytte midt i samtale, deretter melding | **Bestått** (ekte OMP) |
 | Gjenoppkobling midt i tur: korrekt status, ingen dobbel tur | **Bestått** (ekte OMP) |
 | Både lokal modell og sky-API med nøkkel | Lokal: bestått. Sky: ikke testet (krever nøkkel) |
@@ -253,7 +297,8 @@ observert; **ingen falske heng-varsler**.
 | Løkkevakt: < 1 ms per kall | **Bestått** (0,002 / 0,006 ms) |
 | Guidet OMP-installasjon | **Bestått** mot falsk byggeserver (27/27) |
 | Innstillinger fra appene (validering, lagring, omstart) | **Bestått** (14 sjekker) |
-| Installasjon/oppdatering/avinstallering/reinstallering på ren maskin | **Ikke testet** |
+| TLS: sertifikat, QR-fingeravtrykk, pinning | **Bestått** i bridge (23/23); klientene kompilerer med pinning, ende-til-ende-paring over HTTPS gjenstår |
+| Installasjon/oppdatering/avinstallering/reinstallering på ren maskin | **Ikke testet** (oppdatering er testet på egen PC via installasjonsprogrammet) |
 
 ## Bygg og publisering (miljø)
 
@@ -282,7 +327,7 @@ Tester:
 ```powershell
 $node='C:\Users\<bruker>\AppData\Local\Nimay\OMPBridge\runtime\node.exe'
 cd C:\Prosjekter\ompbridge-git\windows\bridge
-& $node test\run-all.mjs                # 150 sjekker, ca. 40 s, ingen modell nødvendig
+& $node test\run-all.mjs                # 173 sjekker, ca. 40 s, ingen modell nødvendig
 & $node test\run-all.mjs --e2e          # + ekte OMP + Ollama, ca. 3 min
 & $node test\e2e-turn.mjs --messages 20 # bare ende-til-ende
 ```
@@ -303,8 +348,10 @@ Android-APK, kilde-ZIP, `SHA256SUMS.txt`.
 | `windows/bridge/test/api.test.mjs` | Auth, health, pairing, feilhåndtering, innstillinger |
 | `windows/bridge/test/omp-install.test.mjs` | Guidet installasjon mot falsk byggeserver |
 | `windows/bridge/test/loop-guard.test.mjs` | Løkkevakt-enhetstester |
+| `windows/bridge/test/tls.test.mjs` | Sertifikatgenerering, HTTPS, QR-fingeravtrykk, pinning |
 | `windows/bridge/test/e2e-turn.mjs` | Ende-til-ende mot ekte OMP + Ollama, isolert agentkatalog |
 | `windows/bridge/loop-guard.cjs` | Ren løkkedeteksjon |
+| `windows/bridge/tls.cjs` | Selvsignert sertifikat i ren Node (DER/X.509), gjenbruk, fingerprint, ACL på nøkkelen |
 | `windows/bridge/local-models.cjs` | GPU-lås, managed servere, cancel/unload (har maskinspesifikk `MANAGED_CONFIG`) |
 | `windows/Bridge.ps1` | Start/stopp/port/token/Node-installasjon (leser `omp-bin.txt`) |
 | `windows/Setup.iss` | Bridge-installer (Node, PolyStrata opt-in, brannmur, OMP-oppgave) |

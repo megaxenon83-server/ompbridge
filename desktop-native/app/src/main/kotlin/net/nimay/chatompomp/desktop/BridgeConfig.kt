@@ -103,7 +103,10 @@ object BridgeConfig {
         }
         val token = query["token"].orEmpty().trim()
         require(token.isNotBlank()) { "Paringslenken mangler token." }
-        return Pairing("http://$host:$port", token)
+        // A fingerprint means the bridge is serving TLS on this port; pin it.
+        val fingerprint = query["fp"].orEmpty().trim()
+        val scheme = if (fingerprint.isNotBlank()) "https" else "http"
+        return Pairing("$scheme://$host:$port", token, fingerprint)
     }
 
     private fun fromHttp(link: String): Pairing {

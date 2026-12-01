@@ -237,12 +237,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Handle a chatomp://pair/<ticket> link: exchange the nonce and store the pairing. */
     suspend fun pair(link: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val direct = Regex("omp2://([^:/]+):(\\d+)\\?token=([^&\\s]+)").find(link)
+            val direct = Regex("omp2://([^:/?]+):(\\d+)\\?([^\\s]+)").find(link)
             if (direct != null) {
                 val host = direct.groupValues[1]
                 val port = direct.groupValues[2]
-                val token = direct.groupValues[3]
-                val stored = Pairing("http://$host:$port", token)
+                val query = direct.groupValues[3]
+                val token = Regex("(?:^|&)token=([^&]+)").find(query)?.groupValues?.get(1).orEmpty()
+                // A fingerprint in the link means the bridge is serving TLS; the
+                // app then pins that certificate instead of trusting a CA.
+                val fingerprint = Regex("(?:^|&)fp=([^&]+)").find(query)?.groupValues?.get(1).orEmpty()
+                val scheme = if (fingerprint.isNotBlank()) "https" else "http"
+                require(token.isNotBlank()) { "Paringslenken mangler token." }
+                val stored = Pairing("$scheme://$host:$port", token, fingerprint)
                 bridge.save(stored)
                 pairing = stored
             pcs = bridge.pairings
@@ -742,7 +748,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .url(p.origin + "/api/events?" + query)
             .header("Authorization", "Bearer " + p.credential)
             .build()
-        eventSource = EventSources.createFactory(sseClient).newEventSource(request, object : EventSourceListener() {
+        // The SSE stream must follow the same certificate pinning as the API calls.
+        eventSource = EventSources.createFactory(bridge.httpClient(streaming = true)).newEventSource(request, object : EventSourceListener() {
             override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
                 runCatching { onFrame(JSONObject(data)) }
             }

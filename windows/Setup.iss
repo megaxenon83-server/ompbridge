@@ -116,7 +116,7 @@ Type: files; Name: "{app}\runtime\LICENSE"
 Type: dirifempty; Name: "{app}\runtime"
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'OMP Bridge 27778' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 27778 -Profile Private,Domain -ErrorAction SilentlyContinue"""; Tasks: firewall; Check: IsInteractive; Flags: shellexec runhidden nowait
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'OMP Bridge 27778-27779' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 27778,27779 -Profile Private,Domain -ErrorAction SilentlyContinue"""; Tasks: firewall; Check: IsInteractive; Flags: shellexec runhidden nowait
 ; The guided OMP installation runs the bridge's own installer so the agent ends
 ; up in the same place the app's «Installer OMP» button would put it. Optional
 ; task: the download is about 280 MB.

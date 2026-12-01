@@ -15,6 +15,7 @@
  *   node omp-bridge.mjs --port 7777 --host 0.0.0.0
  */
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -24,6 +25,7 @@ import { spawn, exec, execFile, execFileSync, execSync } from "node:child_proces
 import { fileURLToPath } from "node:url";
 
 import loopGuard from "./loop-guard.cjs";
+import tlsModule from "./tls.cjs";
 import turnModule from "./omp-turn-changes.cjs";
 import workspaceModule from "./omp-workspace.cjs";
 import adb from "./adb.cjs";
@@ -586,6 +588,11 @@ function readConfig() {
     port: Number(process.env.OMPCHAT_BRIDGE_PORT || cfg.port || 27778),
     host: process.env.OMPCHAT_BRIDGE_HOST || cfg.host || "0.0.0.0",
     token: process.env.OMPCHAT_BRIDGE_TOKEN || cfg.token || "",
+    // TLS is on by default: a self-signed certificate is created on first start
+    // and its fingerprint is delivered in the QR pairing payload. HTTP keeps
+    // working on `port` for the local machine and already-paired clients.
+    tls: cfg.tls !== false,
+    httpsPort: Number(process.env.OMPCHAT_BRIDGE_HTTPS_PORT || cfg.httpsPort || (Number(process.env.OMPCHAT_BRIDGE_PORT || cfg.port || 27778) + 1)),
     approvalMode: cfg.approvalMode || "always-ask",
     reasoningLevel: cfg.reasoningLevel || "normal",
     // Model applied to new conversations when set from the apps.
@@ -7280,6 +7287,12 @@ async function handle(req, res) {
         const preferred = candidates[0]?.address || "127.0.0.1";
         return json(res, 200, {
           payload: `omp2://${preferred}:${CONFIG.port}?token=${CONFIG.token}`,
+          // New clients prefer the pinned TLS payload; `payload` is kept for
+          // clients that only understand the plain-HTTP link.
+          securePayload: securePairingPayload(preferred),
+          tls: !!tlsMaterial,
+          httpsPort: tlsMaterial ? CONFIG.httpsPort : null,
+          fingerprint: tlsMaterial ? tlsMaterial.fingerprint : null,
           hosts: candidates.map((entry) => entry.address),
           candidates,
           hostname: os.hostname(),
@@ -8218,6 +8231,52 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// TLS
+//
+// A self-signed certificate is created on first start so a LAN connection never
+// has to be plain text. Clients pin its SHA-256 fingerprint, which travels in
+// the QR pairing payload; plain HTTP stays available on the normal port for the
+// local machine and for already-paired clients.
+// ---------------------------------------------------------------------------
+
+const TLS_DIR = path.join(HERE, "tls");
+let tlsMaterial = null;
+let httpsServer = null;
+try {
+  if (CONFIG.tls !== false) {
+    tlsMaterial = tlsModule.ensureCertificate(TLS_DIR, { log: (level, message) => log(level, message) });
+  }
+} catch (error) {
+  log("warn", `TLS er ikke tilgjengelig: ${error.message}. Bridgen fortsetter med HTTP.`);
+}
+
+function secureOriginFor(host) {
+  if (!tlsMaterial || !CONFIG.httpsPort) return "";
+  const address = String(host || "127.0.0.1");
+  return `https://${address.includes(":") ? `[${address}]` : address}:${CONFIG.httpsPort}`;
+}
+
+/** Pairing payload that pins the certificate; empty when TLS is unavailable. */
+function securePairingPayload(host) {
+  const origin = secureOriginFor(host);
+  if (!origin) return "";
+  const fingerprint = tlsModule.compactFingerprint(tlsMaterial.fingerprint);
+  return `omp2://${String(host || "127.0.0.1")}:${CONFIG.httpsPort}?token=${CONFIG.token}&fp=${fingerprint}`;
+}
+
+if (tlsMaterial && CONFIG.httpsPort) {
+  httpsServer = https.createServer({ key: tlsMaterial.key, cert: tlsMaterial.cert, minVersion: "TLSv1.2" },
+    (req, res) => {
+      handle(req, res).catch((error) => {
+        log("error", `unhandled (https): ${error.stack || error.message}`);
+        try { json(res, 500, { error: error.message }); } catch {}
+      });
+    });
+  httpsServer.requestTimeout = 0;
+  httpsServer.on("upgrade", (req, socket, head) => handleWebSocket(req, socket));
+}
+
 /**
  * `omp-bridge.mjs --install-omp` runs the guided installation without starting
  * the server, so the Windows installer can offer "install OMP" as a task and
@@ -8313,6 +8372,17 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   log("info", `session storage: ${SESSIONS_ROOT}`);
   log("info", `approval mode: ${CONFIG.approvalMode} · terminal: ${CONFIG.allowBash ? "enabled" : "disabled"}`);
   for (const host of hosts) log("info", `pairing: omp2://${host}:${CONFIG.port} (token: bridge/config.json)`);
+  if (tlsMaterial && CONFIG.httpsPort) {
+    httpsServer.listen(CONFIG.httpsPort, CONFIG.host, () => {
+      log("info", `TLS: https://${CONFIG.host}:${CONFIG.httpsPort} (SHA-256 ${tlsMaterial.fingerprint})`);
+      for (const host of hosts) log("info", `pairing (TLS): ${securePairingPayload(host)}`);
+    });
+    httpsServer.on("error", (error) => {
+      log("warn", `HTTPS-port ${CONFIG.httpsPort} er ikke tilgjengelig (${error.message}). HTTP fortsetter.`);
+    });
+  } else {
+    log("warn", "TLS er av: paringer skjer over HTTP på dette nettverket.");
+  }
   log("info", `QR: /ompqr i OMP, eller python tools/omp_qr.py --bridge ${hosts[0] || "127.0.0.1"}:${CONFIG.port}`);
 });
 
@@ -8322,6 +8392,7 @@ async function shutdown(signal) {
     fs.rmSync(path.join(HERE, "bridge.pid"), { force: true });
   } catch {}
   server.close();
+  try { httpsServer?.close(); } catch {}
   for (const session of terminalSessions.values()) {
     try { if (session.pty) session.pty.kill(); else if (session.child) session.child.kill(); } catch {}
   }

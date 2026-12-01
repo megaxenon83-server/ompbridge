@@ -8,13 +8,50 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
 
 /** The saved token no longer matches the bridge; the user must scan again. */
 class PairingExpiredException : java.io.IOException("Paringen er utdatert – skann QR-koden på nytt.")
 
-/** A pairing: which bridge, and the pairing token. */
-data class Pairing(val origin: String, val credential: String)
+/**
+ * A pairing: which bridge, the pairing token, and — when the bridge offers TLS —
+ * the SHA-256 fingerprint of its self-signed certificate. The fingerprint is
+ * what makes the connection trustworthy: the app accepts exactly that
+ * certificate and nothing else, so a machine in the middle cannot impersonate
+ * the PC even though the certificate is not signed by a CA.
+ */
+data class Pairing(val origin: String, val credential: String, val fingerprint: String = "")
+
+/** Trust manager that only accepts the certificate pinned at pairing time. */
+private class PinnedTrustManager(private val expected: ByteArray) : X509TrustManager {
+    override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        throw CertificateException("Klient-sertifikater er ikke støttet.")
+    }
+
+    override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+        val leaf = chain?.firstOrNull() ?: throw CertificateException("Serveren sendte ikke noe sertifikat.")
+        val actual = MessageDigest.getInstance("SHA-256").digest(leaf.encoded)
+        if (!MessageDigest.isEqual(actual, expected)) {
+            throw CertificateException("Sertifikatet stemmer ikke med fingeravtrykket fra paringen.")
+        }
+    }
+
+    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+}
+
+internal fun hexToBytes(value: String): ByteArray {
+    val clean = value.filter { it.isLetterOrDigit() }
+    require(clean.length % 2 == 0) { "Ugyldig fingeravtrykk." }
+    return ByteArray(clean.length / 2) { index ->
+        clean.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+    }
+}
 
 /**
  * Minimal HTTP + SSE client for OMP Bridge. Ported from the WebView app's
@@ -33,6 +70,28 @@ class BridgeClient(private val context: Context) {
         .readTimeout(120, TimeUnit.SECONDS)
         .writeTimeout(70, TimeUnit.SECONDS)
         .build()
+
+    /**
+     * The OkHttp client to use for this pairing. When the pairing carries a
+     * certificate fingerprint (TLS pairing), the client trusts exactly that
+     * certificate and no other — a self-signed certificate is not a weakness
+     * when its fingerprint travels with the pairing token.
+     */
+    fun httpClient(streaming: Boolean = false): OkHttpClient {
+        val base = if (streaming) client else apiClient
+        val active = pairing ?: return base
+        if (active.fingerprint.isBlank() || !active.origin.startsWith("https://", ignoreCase = true)) return base
+        val expected = runCatching { hexToBytes(active.fingerprint) }.getOrNull() ?: return base
+        return runCatching {
+            val manager = PinnedTrustManager(expected)
+            val context = SSLContext.getInstance("TLS")
+            context.init(null, arrayOf<javax.net.ssl.TrustManager>(manager), SecureRandom())
+            base.newBuilder()
+                .sslSocketFactory(context.socketFactory, manager)
+                .hostnameVerifier { _, _ -> true }
+                .build()
+        }.getOrDefault(base)
+    }
 
 
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
@@ -58,7 +117,8 @@ class BridgeClient(private val context: Context) {
                     val o = arr.optJSONObject(i) ?: continue
                     val origin = o.optString("origin")
                     val credential = o.optString("credential")
-                    if (origin.isNotBlank() && credential.isNotBlank()) list += Pairing(origin, credential)
+                    val fingerprint = o.optString("fingerprint")
+                    if (origin.isNotBlank() && credential.isNotBlank()) list += Pairing(origin, credential, fingerprint)
                 }
             }
         }
@@ -75,7 +135,9 @@ class BridgeClient(private val context: Context) {
 
     private fun persist() {
         val arr = org.json.JSONArray()
-        for (p in pairings) arr.put(JSONObject().put("origin", p.origin).put("credential", p.credential))
+        for (p in pairings) {
+            arr.put(JSONObject().put("origin", p.origin).put("credential", p.credential).put("fingerprint", p.fingerprint))
+        }
         prefs.edit()
             .putString("pcs", arr.toString())
             .putString("active", pairing?.origin ?: "")
@@ -187,7 +249,7 @@ class BridgeClient(private val context: Context) {
         val base = p.origin.replaceFirst("http://", "ws://").replaceFirst("https://", "wss://")
         val url = base + "/ws/terminal?id=" + java.net.URLEncoder.encode(id, "UTF-8")
         val request = Request.Builder().url(url).header("Authorization", "Bearer " + p.credential).build()
-        return client.newWebSocket(request, object : okhttp3.WebSocketListener() {
+        return httpClient(streaming = true).newWebSocket(request, object : okhttp3.WebSocketListener() {
             override fun onMessage(webSocket: okhttp3.WebSocket, text: String) { onText(text) }
             override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) { onClosed() }
             override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) { onClosed() }
@@ -217,7 +279,7 @@ class BridgeClient(private val context: Context) {
             // saa vi sender tom JSON - broen tar imot det.
             val payload = body?.toString() ?: if (method == "POST" || method == "PUT") "{}" else null
             builder.method(method, payload?.toRequestBody(JSON))
-            apiClient.newCall(builder.build()).execute().use { response ->
+            httpClient().newCall(builder.build()).execute().use { response ->
                 val text = response.body?.string() ?: ""
                 if (response.code == 401 || response.code == 403) {
                     runCatching { onUnauthorized?.invoke() }

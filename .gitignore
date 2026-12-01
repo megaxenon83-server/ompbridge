@@ -38,3 +38,6 @@ desktop.ini
 /windows/bridge/turn-changes/
 /windows/bridge/workspace-settings/
 /windows/omp/
+
+# TLS private key and certificate the bridge creates on first start
+/windows/bridge/tls/
