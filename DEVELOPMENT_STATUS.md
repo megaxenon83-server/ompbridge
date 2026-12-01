@@ -3,7 +3,8 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 — **2.18.1 er publisert** (Bridge 2.18.1 / Desktop 0.15.0 /
+Sist oppdatert: 2026-12-01 — **2.18.2 er publisert** (Bridge 2.18.2 alene; Desktop 0.15.0 og
+Android 1.4.0 er uendret fra 2.18.1). **2.18.1 er publisert** (Bridge 2.18.1 / Desktop 0.15.0 /
 Android 1.4.0) med fire layoutvalg for venstremenyen, og PC-en kjører de publiserte byggene.
 **2.18.0 er publisert og verifisert**: alle seks filene er
 lastet opp, kontrollert nedlastbare med riktig størrelse, og PC-en kjører de publiserte
@@ -66,6 +67,25 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   (gpt-oss:20b, qwen2.5:3b, qwen3.5) og Inkling 2 Mini via PolyStrata. AMD, Intel, ren CPU og
   ARM64 er **ikke** fysisk verifisert (se «Ikke testet ennå»).
 
+## Utgivelse 2.18.2 (publisert 2026-12-01)
+
+- **Utgivelse:** https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.2
+- **Tag:** `omp-bridge-2.18.2` → commit `c4f9fad`.
+- **Innhold:** prefill blir ikke lenger ryddet som fastlåst. `engineActivity` sammenlignet
+  modell-id literalt (`llama.cpp/inkling-2-mini-polystrata` mot `inkling-2-mini-polystrata`), spurte
+  derfor aldri `/metrics`, og GPU-bundet prefill så ut som ledig CPU — en levende tur ble avsluttet
+  etter 50 s når brukeren sendte en ny melding. Modell-id-er normaliseres nå, og prefill/lasting
+  regnes ikke som fastlåst før hengterskelen (240 s).
+- **Ny regresjonstest:** `[prefill]`-scenario i fake-OMP + test 13 (409 TURN_ACTIVE i stedet for å
+  drepe turen). Tur-suiten: 81/81. Hele den deterministiske suiten: **251/251**.
+- **E2E-avvik denne gangen:** `e2e-turn.mjs` kunne ikke kjøres fordi testmodellens server manglet
+  (Ollama er ikke lenger installert på maskinen) og GPU-en var opptatt (Flight Simulator 2024 holdt
+  8,2 GB, så Inkling ikke fikk lastet). Siste grønne e2e er fra 2.18.1 (42/42) på samme
+  klientkode; bridgens endring er dekket av de deterministiske tur-testene. **Må kjøres på nytt når
+  GPU-en er ledig** — det står som gjenstående verifisering for 2.18.2.
+- **PC-en:** Bridge 2.18.2 installert fra samme bygg som ble publisert (identisk SHA256,
+  `F7D324AE…`); Desktop 0.15.0 og APK 1.4.0 er uendret.
+
 ## Utgivelse 2.18.1 (publisert 2026-12-01)
 
 - **Utgivelse:** https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.1
@@ -116,9 +136,9 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
 ## Gjeldende versjoner og status
 
 - Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
-- Siste **publiserte** release: **2.18.1** (Bridge 2.18.1 / Desktop 0.15.0 / Android 1.4.0), tag
-  `omp-bridge-2.18.1` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.1
-  (2.18.0: `omp-bridge-2.18.0`, 2026-12-01 15:27 UTC)
+- Siste **publiserte** release: **2.18.2** (Bridge 2.18.2; Desktop 0.15.0 / Android 1.4.0 uendret), tag
+  `omp-bridge-2.18.2` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.2
+  (2.18.1: `omp-bridge-2.18.1`, 2.18.0: `omp-bridge-2.18.0`)
 - **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 ble installert fra
   filene **lastet ned fra GitHub** (ikke fra build-mappa), og installert innhold er
   hash-verifisert: alle bridge-moduler identiske med repoet, og Desktop-jaren
