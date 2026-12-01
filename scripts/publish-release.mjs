@@ -176,6 +176,14 @@ if (!localTags) {
   console.log(`Laget tag ${TAG} på ${run("git", ["rev-parse", "--short", "HEAD"])}`);
 }
 const HEAD_SHA = run("git", ["rev-parse", "HEAD"]);
+if (args.includes("--push")) {
+  const pushUrl = `https://x-access-token:${AUTH}@github.com/${OWNER}/${REPO}.git`;
+  const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+  console.log(`Pusher ${branch} → main og tag ${TAG} …`);
+  run("git", ["-c", "credential.helper=", "push", pushUrl, `HEAD:refs/heads/main`], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  run("git", ["-c", "credential.helper=", "push", pushUrl, `refs/tags/${TAG}`], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+  console.log("Push fullført.");
+}
 console.log(`Utgivelsen peker på commit ${HEAD_SHA.slice(0, 7)} (tag ${TAG})`);
 
 // 2. Create the release (or reuse it when it already exists).
