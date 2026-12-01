@@ -35,7 +35,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.19.0";
+const VERSION = "2.19.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -7038,8 +7038,13 @@ async function handle(req, res) {
         try {
           const agents = await listOmpAgents();
           const live = [...runtimes.values()];
+          // Protect the agents the bridge itself is driving. Matching on the
+          // cwd alone is not enough: a runtime can be created between listing
+          // and killing, and then a live agent dies mid-turn (backend_exit).
+          const protectedPids = new Set(live.map((runtime) => Number(runtime.child?.pid || 0)).filter(Boolean));
           const removed = [];
           for (const agent of agents) {
+            if (protectedPids.has(agent.pid)) continue;
             if (!agent.cwd || live.some((runtime) => samePath(runtime.cwd, agent.cwd))) continue;
             try {
               process.kill(agent.pid, "SIGKILL");

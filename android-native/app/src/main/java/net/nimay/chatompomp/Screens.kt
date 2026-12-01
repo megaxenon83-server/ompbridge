@@ -262,6 +262,20 @@ fun MainApp(vm: AppViewModel) {
         return
     }
 
+    if (vm.turnBusyNotice.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { vm.dismissTurnBusyNotice() },
+            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            text = { Text(vm.turnBusyNotice) },
+            confirmButton = {
+                TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) { Text(t("Stopp", "Stop")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.dismissTurnBusyNotice() }) { Text(t("Lukk", "Close")) }
+            },
+        )
+    }
+
     when (screen) {
         "routines" -> {
             RoutinesScreen(vm, onBack = { screen = "chat" }, onOpen = { id ->

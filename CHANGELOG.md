@@ -1,3 +1,18 @@
+## Bridge 2.19.1 / Desktop 0.16.1 / Android 1.5.1 (ikke publisert) — status i stedet for feilmelding
+
+Når et svar fortsatt leser konteksten (prefill) og du sender en ny melding, svarte bridgen 409
+TURN_ACTIVE — og appene viste det som en rød feilmelding, ryddet bort fremdriftsvisningen og lot
+det se ut som om ingenting skjedde. Det er rettet i begge klientene:
+
+- 409 med «fortsatt (…) s», «Vent til …» eller «venter på svar» behandles som **status**, ikke feil.
+- Fremdriften beholdes: fase, prosent, tok/s og sekunder fortsetter å oppdateres fra `turn_status`.
+- En **statusdialog** vises: «OMP jobber fortsatt» med meldingen og knappene Stopp og Lukk. Den
+  lukker seg selv når turen avsluttes.
+- Bridgens «Rydd opp» kunne tidligere avslutte en *levende* OMP-agent (backend_exit midt i en tur).
+  Den beskytter nå PID-ene bridgen faktisk kjører.
+
+Svar på spørsmålet «må appen være åpen?»: nei. Bridgen kjører turen videre på PC-en; appen
+henter fasen på nytt ved gjenoppkobling. Det som manglet var at den ikke skulle tolke 409 som en feil.
 ## Bridge 2.19.0 / Desktop 0.16.0 / Android 1.5.0 (ikke publisert) — Drift-menyen
 
 Ny meny under **Innstillinger → Drift og feilsøking** i begge appene. Alt som før krevde en

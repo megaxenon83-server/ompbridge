@@ -154,6 +154,21 @@ fun CodexShell(
     if (showTheme) ThemeDialog(vm) { showTheme = false }
     if (showLayout) LayoutDialog(vm) { showLayout = false }
     if (showDiagnostics) DiagnosticsDialog(vm) { showDiagnostics = false }
+    if (vm.turnBusyNotice.isNotBlank()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissTurnBusyNotice() },
+            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            text = { Text(vm.turnBusyNotice) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
+                    Text(t("Stopp", "Stop"))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissTurnBusyNotice() }) { Text(t("Lukk", "Close")) }
+            },
+        )
+    }
     if (showNewProject) NewProjectDialog(vm) { showNewProject = false }
     if (showProviders) ProvidersDialog(vm) { showProviders = false }
     if (showModels) ModelsDialog(vm) { showModels = false }

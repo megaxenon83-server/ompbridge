@@ -307,6 +307,21 @@ private fun ChatScreen(vm: ChatViewModel) {
     }
 
     vm.approval?.let { request -> ApprovalDialog(vm, request) }
+    if (vm.turnBusyNotice.isNotBlank()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { vm.dismissTurnBusyNotice() },
+            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            text = { Text(vm.turnBusyNotice) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
+                    Text(t("Stopp", "Stop"))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { vm.dismissTurnBusyNotice() }) { Text(t("Lukk", "Close")) }
+            },
+        )
+    }
     when (dialog) {
         "theme" -> ThemeDialog(vm, onClose = { dialog = null })
         "layout" -> LayoutDialog(vm, onClose = { dialog = null })
@@ -1020,7 +1035,7 @@ private fun Composer(vm: ChatViewModel, onOpenModels: () -> Unit, onOpenSettings
 
 // ------------------------------------------------------------------ helpers
 
-private const val APP_VERSION = "0.16.0"
+private const val APP_VERSION = "0.16.1"
 
 fun copyToClipboard(text: String) {
     runCatching {

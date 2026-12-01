@@ -111,6 +111,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var projectChecks by mutableStateOf<List<JSONObject>>(emptyList())
         private set
     var noticeText by mutableStateOf("")
+    /** Set when the user tries to send while a turn runs; shown as a status dialog. */
+    var turnBusyNotice by mutableStateOf("")
         private set
     var themeId by mutableStateOf("nimay")
         private set
@@ -844,6 +846,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             "turn_settled" -> {
+                   turnBusyNotice = ""
                 // Every turn ends with this frame, including the ones that never
                 // get agent_end/session_settled (stop, loop guard, hang). The
                 // spinner used to keep running when a terminal frame went missing.
@@ -1214,6 +1217,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Hvis stroemmen faller ut, henter denne svaret fra oekten.
                 watchTurnInFile(fil, antallFoer)
             }.onFailure {
+                val failureText = it.message.orEmpty()
+                if (isTurnBusyMessage(failureText)) {
+                    // The previous answer is still running (usually a long prefill).
+                    // Keep the progress on screen and say so, instead of failing.
+                    busy = true
+                    if (stream.phase.isBlank()) {
+                        stream = stream.copy(active = true, phase = tr("Leser konteksten …", "Reading the context …"))
+                    }
+                    // A dialog is clearer than a banner here: the user asked for a
+                    // message and there is nothing they did wrong.
+                    turnBusyNotice = failureText
+                    error = ""
+                    return@onFailure
+                }
                 error = it.message ?: "Kunne ikke sende."
                 busy = false
                 stream = StreamState()
@@ -2085,6 +2102,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun tr(nb: String, en: String): String = if (lang == AppLang.EN) en else nb
     fun dismissNotice() { noticeText = "" }
+
+    fun dismissTurnBusyNotice() { turnBusyNotice = "" }
+
+    /**
+     * The bridge answers with TURN_ACTIVE when a previous answer is still running
+     * (often a long prefill). That is not an error: the app must keep showing the
+     * progress and the message, not clear it and paint a red banner.
+     */
+    private fun isTurnBusyMessage(message: String): Boolean {
+        val text = message.lowercase()
+        return text.contains("fortsatt (") || text.contains("vent til") || text.contains("venter p\u00e5 svar")
+    }
 
     fun togglePin(file: String) {
         val next = pinned.toMutableSet()

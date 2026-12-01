@@ -83,6 +83,8 @@ class ChatViewModel {
     var error by mutableStateOf("")
         private set
     var noticeText by mutableStateOf("")
+    /** Shown as a status dialog when the user sends while a turn is running. */
+    var turnBusyNotice by mutableStateOf("")
         private set
     var approval by mutableStateOf<JSONObject?>(null)
         private set
@@ -271,6 +273,14 @@ class ChatViewModel {
     }
 
     fun clearError() { error = "" }
+
+    fun dismissTurnBusyNotice() { turnBusyNotice = "" }
+
+    /** A 409 TURN_ACTIVE means the previous answer is still running, not that the send failed. */
+    private fun isTurnBusyMessage(message: String): Boolean {
+        val text = message.lowercase()
+        return text.contains("fortsatt (") || text.contains("vent til") || text.contains("venter p\u00e5 svar")
+    }
 
     fun retry() {
         scope.launch { connecting = true; autoConnect(); connecting = false }
@@ -709,6 +719,7 @@ class ChatViewModel {
                 }
             }
             "turn_settled" -> {
+                turnBusyNotice = ""
                 // Every turn ends here, including stop, loop guard and hangs —
                 // paths that never produce agent_end/session_settled.
                 busy = false
@@ -1030,6 +1041,18 @@ class ChatViewModel {
                     }
                 })
             }.onFailure {
+                val failureText = it.message.orEmpty()
+                if (isTurnBusyMessage(failureText)) {
+                    // The previous answer is still running (often a long prefill):
+                    // keep the status line and tell the user instead of failing.
+                    busy = true
+                    if (stream.phase.isBlank()) {
+                        stream = stream.copy(active = true, phase = tr("Leser konteksten …", "Reading the context …"))
+                    }
+                    turnBusyNotice = failureText
+                    error = ""
+                    return@onFailure
+                }
                 error = it.message ?: "Kunne ikke sende."
                 busy = false
                 stream = StreamState()

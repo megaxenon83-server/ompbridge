@@ -140,6 +140,21 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   grønne, «Rydd opp» avsluttet én foreldreløs agent og doctor gikk til «alle 9 OK». Desktop 0.16.0 er
   installert, men dialog-gjennomklikking ble ikke gjort fordi Flight Simulator hadde fokus.
 
+## Feilmelding ved ny melding mens svaret jobber (rettet i 2.19.1 / 0.16.1 / 1.5.1)
+
+- **Symptom:** appen viste «OMP leser konteksten fortsatt (110 s) …» som en rød feil, uten
+  fremdrift, og det så ut som om appen ikke virket etter at man gikk ut og inn igjen.
+- **Årsak 1:** 409 `TURN_ACTIVE` ble behandlet som en vanlig sendefeil: `busy`, `stream` og fase ble
+  nullstilt, så statusraden forsvant og bare feilbanneret sto igjen.
+- **Årsak 2 (min feil):** `POST /api/maintenance/cleanup` matchet agenter på cwd. Under «Rydd opp»
+  kunne den avslutte en OMP-agent bridgen selv brukte → `omp rpc exited (code=1)` og `backend_exit`
+  midt i en tur. Den beskytter nå PID-ene til bridgens egne runtime-prosesser.
+- **Rettet:** begge klienter behandler 409-meldingen som status, beholder fremdriften og viser en
+  **statusdialog** («OMP jobber fortsatt») med Stopp/Lukk som lukker seg når turen er ferdig.
+- **Gjenstår å verifisere på enhet:** at dialogen faktisk dukker opp ved 409 (koden kompilerer og er
+  installert som 1.5.1/73 på emulatoren og 0.16.1 på PC-en; en kontrollert reproduksjon lot seg ikke
+  lage uten å skrive i brukerens samtaler).
+
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |
