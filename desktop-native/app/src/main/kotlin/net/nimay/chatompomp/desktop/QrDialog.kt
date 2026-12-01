@@ -54,7 +54,10 @@ fun QrDialog(vm: ChatViewModel, onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         runCatching {
             val data = vm.bridge.get("/api/pairing")
-            payload = data.optString("payload")
+            // Prefer the TLS payload: it carries the certificate fingerprint, so
+            // a phone that scans this code pins the certificate instead of trusting
+            // a self-signed certificate blindly.
+            payload = data.optString("securePayload").ifBlank { data.optString("payload") }
         }
     }
 

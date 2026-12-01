@@ -314,9 +314,12 @@ innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
    VM): installer → førstegangsoppsett → brannmur (UAC) → QR-paring fra Android →
    oppdater → avinstaller → reinstaller. Dokumenter resultatet her. (Maskinen tillater
    ikke å starte Sandbox/VM uten administrator, så dette må gjøres på en testmaskin
-   eller med hevede rettigheter.)
-9. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
-   maskinspesifikke `MANAGED_CONFIG`-stien.
+   eller med hevede rettigheter. Det som *kan* kjøres uten admin er automatisert:
+   `first-run.test.mjs` dekker oppstart, config/token, TLS, QR og stopp, og
+   `package.test.mjs` dekker pakkelisten.)
+9. **Universell maskinvare:** AMD/Intel/CPU-deteksjonen er enhetstestet på 20 ekte
+   kortnavn og den maskinspesifikke `MANAGED_CONFIG`-stien er borte. Det som gjenstår er
+   en fysisk kjøring på AMD- og Intel-maskin (og gjerne en ren CPU-maskin).
 10. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
     243 sjekker + e2e med `--e2e`) og CI (`.github/workflows/bridge-tests.yml`).
     Gjenstår bare å knytte suiten til release-sjekklisten.

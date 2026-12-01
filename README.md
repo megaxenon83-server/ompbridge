@@ -6,7 +6,7 @@
 
 Use Oh My Pi on Windows and continue the same project conversation on Android. OMP Bridge connects both clients to the projects and model configuration on your PC.
 
-[Project website](https://megaxenon83-server.github.io/ompbridge/) Â· [Latest release](https://github.com/megaxenon83-server/ompbridge/releases/latest) Â· [FAQ](docs/FAQ.md)
+[Project website](https://megaxenon83-server.github.io/ompbridge/) · [Latest release](https://github.com/megaxenon83-server/ompbridge/releases/latest) · [FAQ](docs/FAQ.md)
 
 ## Downloads
 
@@ -29,7 +29,7 @@ The Bridge installer runs the compatibility check before it copies files. It fin
 
 1. Install Node.js 22 or newer and [Oh My Pi](https://github.com/can1357/oh-my-pi) on Windows. Install Git to use Git tracking and review.
 2. Run the Bridge installer. New installs and upgrades use port **27778**. Upgrades preserve the pairing credential. Re-pair Android if the port changed.
-3. Extract OMP Desktop and open **Innstillinger â†’ Tilkobling â†’ Vis QR-kode** (Settings â†’ Connection â†’ Show QR code). Choose the PC address that your phone can reach.
+3. Extract OMP Desktop and open **Innstillinger → Tilkobling → Vis QR-kode** (Settings → Connection → Show QR code). Choose the PC address that your phone can reach.
 4. Install the APK, open Chat OMP OMP, and scan the code from the same trusted network or VPN.
 
 ## Conversation and resource monitoring
@@ -42,13 +42,13 @@ The Android interface fits the device width and uses the screen area available a
 
 ## Automatic startup
 
-In OMP Desktop, open **Settings â†’ General** to enable automatic launch when you sign in to Windows. Android connects directly to Bridge, so Desktop can remain closed.
+In OMP Desktop, open **Settings → General** to enable automatic launch when you sign in to Windows. Android connects directly to Bridge, so Desktop can remain closed.
 
 ## Wake-on-LAN
 
 The Wake-on-LAN button beside Settings in the Android sidebar opens controls to wake or shut down a paired PC. The encrypted QR pairing supplies the PC's MAC address and relay configuration. Install the [chatompompwol relay](chatompompwol/README.md) on a Linux host that remains online on the same LAN.
 
-In Desktop, open **Settings â†’ Wake-on-LAN**, select the relay and show the QR code. Android imports the settings when you scan it. Several wired PCs on the same LAN can share one relay, and each automatic enrollment gets its own MAC-bound access.
+In Desktop, open **Settings → Wake-on-LAN**, select the relay and show the QR code. Android imports the settings when you scan it. Several wired PCs on the same LAN can share one relay, and each automatic enrollment gets its own MAC-bound access.
 
 Shutdown and wake were confirmed from Android on a physical Windows PC. After sending the magic packet, the Android app waits for Bridge to answer and reports whether the connection returned. OMP runtime readiness is a separate check and is not displayed.
 
@@ -87,12 +87,12 @@ Shutdown and wake were confirmed from Android on a physical Windows PC. After se
 
 - Follow active conversations, continue the same thread, and share registered project folders. Create a Windows project folder from Android with the graphical folder picker.
 - Review changes with per-file added and removed line counts, diffs, and undo. Preview a local web project and share test results with Android.
-- Copy or read messages aloud using the icons below each message. Follow OMPâ€™s live task list during a turn.
+- Copy or read messages aloud using the icons below each message. Follow OMP's live task list during a turn.
 - Manage OMP skills, tools, and MCP servers. Enable **Agent Memory**, **Project Status MD**, **Git Overview**, and **Device Control** per shared project.
 - Open **Explore skills** from Desktop Settings to preview and batch-install Markdown from pinned GitHub revisions. Paste a skills.sh link or its copied install command, preview the source, and see which skills are already installed. Choose project or global scope, review updates, roll back, and save reusable packs or a project lockfile.
 - Check ADB and confirm whether Windows can reach the phone displaying the status. Device Control can open apps, capture a screen, and send input with approval for each action.
 
-[Installation](docs/INSTALL.md) Â· [Project panel](docs/PROJECT-PANEL.md) Â· [FAQ](docs/FAQ.md) Â· [Security](SECURITY.md) Â· [Build the installer](docs/BUILDING.md)
+[Installation](docs/INSTALL.md) · [Project panel](docs/PROJECT-PANEL.md) · [FAQ](docs/FAQ.md) · [Security](SECURITY.md) · [Build the installer](docs/BUILDING.md)
 
 Use Bridge on a trusted private network or VPN. Keep the Bridge port off the public internet.
 
@@ -100,19 +100,23 @@ Use Bridge on a trusted private network or VPN. Keep the Bridge port off the pub
 
 - Windows 10 eller 11, x64 (ARM64 er ikke testet for Desktop)
 - Node.js 22 eller nyere – installasjonsprogrammet laster ned og verifiserer Node automatisk hvis det mangler
-- [Oh My Pi (OMP)](https://github.com/can1357/oh-my-pi) – installeres med `npm install -g @oh-my-pi/pi-coding-agent`
-  eller `bun install -g @oh-my-pi/pi-coding-agent`. OMP Bridge oppdager OMP i PATH, i `OMP_BIN`,
-  i `omp-bin.txt` ved siden av bridge, eller i vanlige npm/bun-installasjoner. Mangler OMP, svarer
-  bridgen med en tydelig melding og installasjonshint i stedet for en generisk feil.
+- [Oh My Pi (OMP)](https://github.com/can1357/oh-my-pi) – **appen kan installere det for deg**:
+  bridgen har en guidet installasjon som laster ned den offisielle Windows-binæren, verifiserer
+  SHA256 og legger den i `<installasjon>\omp`. Knappen «Installer OMP» vises i Android og Desktop
+  når bridgen rapporterer at OMP mangler, og installasjonsprogrammet har oppgaven «Last ned og
+  installer Oh My Pi (OMP)». Har du OMP fra før, brukes den: bridgen ser etter `OMP_BIN`,
+  `omp-bin.txt`, `<installasjon>\omp`, PATH, npm/bun og `%LOCALAPPDATA%\omp`.
 - Android 8.0 (API 26) eller nyere for Chat OMP OMP
 
 ## Førstegangsoppsett
 
 1. Installer **OMP Bridge** (Windows). Installasjonsprogrammet oppretter `config.json` med en
-   tilfeldig token, velger port 27778, og kan legge inn en brannmurregel for private nettverk.
+   tilfeldig token, velger port 27778 (HTTPS på 27779), og kan legge inn brannmurregel for begge
+   portene på private nettverk. Mangler OMP, kryss av for oppgaven som installerer det.
 2. Installer **OMP Desktop**. Den kobler seg til bridge på `127.0.0.1:27778` automatisk.
 3. Åpne **Innstillinger → Koble til Android (QR)** i Desktop, og skann koden med Chat OMP OMP.
-   QR-koden viser LAN-adressen først og Tailscale-adresse som alternativ.
+   QR-koden viser LAN-adressen først og Tailscale-adresse som alternativ, og inneholder
+   sertifikatets fingeravtrykk slik at forbindelsen blir kryptert og pinnet.
 4. Modeller: bruk Ollama (anbefalt på NVIDIA/AMD), llama.cpp (CPU/Vulkan) eller en skybasert
    leverandør med din egen API-nøkkel.
 
@@ -129,9 +133,12 @@ Bridge eksponerer `GET /api/machine/hardware` med CPU, RAM, GPU-er og anbefalt m
 
 ## Feilsøking
 
-- **«OMP mangler»**: installer Oh My Pi (se over), eller pek `OMP_BIN` til `omp.exe`.
-- **Telefonen får ikke kontakt**: sjekk at Windows-brannmuren tillater TCP 27778 på private nettverk.
-  Installasjonsprogrammet kan legge inn regelen; ellers legg den til manuelt.
+- **«OMP mangler»**: trykk «Installer OMP» i appen, eller kjør
+  `node bridge/omp-bridge.mjs --install-omp` på PC-en. Du kan også peke `OMP_BIN` til `omp.exe`.
+- **Telefonen får ikke kontakt**: sjekk at Windows-brannmuren tillater TCP 27778 og 27779 på
+  private nettverk. Installasjonsprogrammet kan legge inn regelen; ellers legg den til manuelt.
+- **«Sertifikatet stemmer ikke med fingeravtrykket fra paringen»**: bridgens sertifikat er byttet
+  (f.eks. etter at `bridge\tls\` ble slettet). Skann QR-koden på nytt.
 - **Porten er opptatt**: bridgen bruker 27778 som standard og kan endres i `bridge/config.json`.
 - **Ingen GPU funnet**: bridgen faller tilbake til CPU; forvent lavere hastighet.
 
@@ -140,6 +147,12 @@ Bridge eksponerer `GET /api/machine/hardware` med CPU, RAM, GPU-er og anbefalt m
 - Bridgen krever bearer-token på alle API-kall, og avviser som standard adresser utenfor private
   nettverk (10/8, 172.16/12, 192.168/16, Tailscale 100.64/10, lokal IPv6). `allowPublic=true`
   må settes bevisst for å svare offentlige adresser.
-- Trafikk på LAN er ukryptert HTTP i denne versjonen. Bruk den bare på nettverk du stoler på,
-  eller over Tailscale/VPN.
+- **Trafikken er kryptert.** Bridgen lager sitt eget selvsignerte sertifikat ved første start
+  (ingen OpenSSL, ingen administrator), lytter på HTTPS på `port + 1` (27779) og sender
+  sertifikatets SHA-256-fingeravtrykk i paringen. Android og Desktop godtar **bare** det
+  sertifikatet (certificate pinning), så en maskin i midten kan ikke utgi seg for PC-en selv om
+  sertifikatet ikke er utstedt av en CA. Vanlig HTTP på 27778 beholdes for den lokale maskinen og
+  for paringer som ble gjort før TLS fantes; nye paringer bruker HTTPS.
+- Sertifikatet ligger i `bridge\tls\` (nøkkelen er begrenset til din bruker). Sletter du mappa,
+  lages et nytt sertifikat ved neste start, og parede telefoner må pares på nytt.
 - `allowBash`, godkjenningsmodus og prosjektrot settes i `bridge/config.json`.
