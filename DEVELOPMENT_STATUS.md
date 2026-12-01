@@ -3,7 +3,9 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 — **2.18.0 er publisert og verifisert**: alle seks filene er
+Sist oppdatert: 2026-12-01 — **2.18.1 er publisert** (Bridge 2.18.1 / Desktop 0.15.0 /
+Android 1.4.0) med fire layoutvalg for venstremenyen, og PC-en kjører de publiserte byggene.
+**2.18.0 er publisert og verifisert**: alle seks filene er
 lastet opp, kontrollert nedlastbare med riktig størrelse, og PC-en kjører de publiserte
 byggene. Fysisk AMD/Intel/CPU-test og full ren Windows-VM-installasjon står som
 dokumentert gjenstående verifisering (blokkerte ikke utgivelsen).
@@ -64,7 +66,25 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   (gpt-oss:20b, qwen2.5:3b, qwen3.5) og Inkling 2 Mini via PolyStrata. AMD, Intel, ren CPU og
   ARM64 er **ikke** fysisk verifisert (se «Ikke testet ennå»).
 
-## Venstremenyen: fire layoutvalg (under arbeid, ikke publisert)
+## Utgivelse 2.18.1 (publisert 2026-12-01)
+
+- **Utgivelse:** https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.1
+- **Tag:** `omp-bridge-2.18.1` → commit `f37626b`; publisert som vanlig utgivelse (`draft=false`,
+  `prerelease=false`, `latest=true`).
+- **Innhold:** fire layoutvalg for venstremenyen i Desktop og Android (Klassisk er fortsatt
+  standard), «1 samtale»-retting, og bridge 2.18.1 = 2.18.0 med nytt versjonsnummer slik at alle
+  tre artefakter hører sammen.
+- **Verifisert etter opplasting:** alle seks assets HTTP 200 med byte-størrelse lik lokal fil;
+  Bridge, Desktop-installer og APK lastet ned på nytt og SHA256-sammenlignet: **identiske**.
+- **Oppdateringssjekken:** `releases/latest` gir `omp-bridge-2.18.1`, og appens regex finner
+  `1.4.0` = appens versjon («Du kjører nyeste versjon»). APK signert med samme nøkkel
+  (`3c91e9be…`) som 1.2.0/1.3.0, så Android oppdaterer på plass.
+- **PC-en:** Bridge 2.18.1 og Desktop 0.15.0 installert fra de publiserte filene; Desktop startet
+  i lagret layout («Arbeidsbenk»), paret over HTTPS, og statuslinjen viser «Bridge 2.18.1».
+  Publisert APK 1.4.0 (71) installert på emulatoren.
+- **Tester før publisering:** 243 sjekker uten modell + 42 ende-til-ende mot ekte OMP 19.2.1.
+
+## Venstremenyen: fire layoutvalg (publisert i 2.18.1)
 
 - **Innstillinger → Layout** i begge appene: Klassisk (standard) · Rolig liste · Prosjekt først ·
   Arbeidsbenk. Valget lagres i `settings.json` (Desktop) og SharedPreferences (Android) og
@@ -96,10 +116,9 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
 ## Gjeldende versjoner og status
 
 - Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
-- Siste **publiserte** release: **2.18.0** (Bridge 2.18.0 / Desktop 0.14.0 / Android 1.3.0), tag
-  `omp-bridge-2.18.0` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.0
-- **Nyere klienter på PC-en etter utgivelsen:** Desktop 0.15.0 og Android 1.4.0 (debug) med
-  layoutvalg er installert etter 2.18.0; bridgen er fortsatt den publiserte 2.18.0.
+- Siste **publiserte** release: **2.18.1** (Bridge 2.18.1 / Desktop 0.15.0 / Android 1.4.0), tag
+  `omp-bridge-2.18.1` — https://github.com/megaxenon83-server/ompbridge/releases/tag/omp-bridge-2.18.1
+  (2.18.0: `omp-bridge-2.18.0`, 2026-12-01 15:27 UTC)
 - **PC-en kjører de publiserte byggene:** Bridge 2.18.0 og Desktop 0.14.0 ble installert fra
   filene **lastet ned fra GitHub** (ikke fra build-mappa), og installert innhold er
   hash-verifisert: alle bridge-moduler identiske med repoet, og Desktop-jaren
