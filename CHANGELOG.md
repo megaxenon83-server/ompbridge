@@ -1,4 +1,4 @@
-## Bridge 2.18.2 (ikke publisert) — prefill blir ikke lenger ryddet som fastlåst
+## Bridge 2.18.2 / Desktop 0.15.0 / Android 1.4.0 — prefill blir ikke lenger ryddet som fastlåst
 
 Feil i `engineActivity`: OMP oppgir modell-id med leverandørprefiks (`llama.cpp/inkling-2-mini-polystrata`)
 mens den residente modellen lagres uten (`inkling-2-mini-polystrata`). Sammenligningen var literær, så
