@@ -1,4 +1,6 @@
-## Desktop 0.15.0 / Android 1.4.0 (ikke publisert) — fire layoutvalg for venstremenyen
+## Bridge 2.18.1 / Desktop 0.15.0 / Android 1.4.0 — fire layoutvalg for venstremenyen
+
+Bridge 2.18.1 er 2.18.0 med nytt versjonsnummer, slik at alle tre artefaktene hører sammen.
 
 Venstremenyen kan nå velges under **Innstillinger → Layout** i begge appene. Valget lagres
 lokalt (`settings.json` på PC-en, SharedPreferences på Android) og slår inn med en gang, uten

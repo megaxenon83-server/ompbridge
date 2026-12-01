@@ -1,6 +1,6 @@
 {
   "name": "omp-bridge",
-  "version": "2.18.0",
+  "version": "2.18.1",
   "private": true,
   "type": "module",
   "description": "Nimay OMP Chat Bridge — HTTP/SSE in front of the Oh My Pi (OMP) agent",
