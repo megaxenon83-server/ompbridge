@@ -658,7 +658,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun chooseModel(provider: String, modelId: String, name: String) {
+    fun chooseModel(provider: String, modelId: String, name: String, windowTokens: Int = 0) {
         val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
         if (cwd.isBlank()) {
             error = tr("Velg en samtale først, så kan du bytte modell.", "Open a chat first to switch models.")
@@ -674,6 +674,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (activeFile.isNotBlank()) put("file", activeFile)
                 })
                 activeModelName = name.ifBlank { modelId }
+                // The meter must follow the model: a cloud model often has a much
+                // larger window than the local one we switched from.
+                if (windowTokens > 0) {
+                    contextWindow = windowTokens
+                    contextTokens = 0
+                }
                 syncThinking(provider, modelId)
             }.onFailure {
                 val failureText = it.message.orEmpty()
@@ -1268,6 +1274,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 watchTurnInFile(fil, antallFoer)
             }.onFailure {
                 val failureText = it.message.orEmpty()
+                // Nothing reached the PC: take the optimistic bubble back and put
+                // the text in the composer so it is not lost and not shown as sent.
+                messages = messages.filterNot { entry -> entry.id == optimistic.id }
+                draft = text
+                if (activeFile.isNotBlank()) bridge.saveDraft(activeFile, text)
                 if (isTurnBusyMessage(failureText)) {
                     // The previous answer is still running (usually a long prefill).
                     // Keep the progress on screen and say so, instead of failing.
@@ -2738,7 +2749,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setVoiceModel(model: org.json.JSONObject) {
         voiceModel = model.optString("id").ifBlank { model.optString("name") }
-        chooseModel(model.optString("provider"), model.optString("id").ifBlank { voiceModel }, model.optString("name"))
+        chooseModel(model.optString("provider"), model.optString("id").ifBlank { voiceModel }, model.optString("name"), model.optInt("contextWindow"))
     }
 
     private fun voiceTarget(): org.json.JSONObject? = models.firstOrNull {
@@ -2765,7 +2776,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         phase(AssistantPhase.Starting, tr("Gjør klar $name …", "Preparing $name …"))
-        chooseModel(target.optString("provider"), target.optString("id"), name)
+        chooseModel(target.optString("provider"), target.optString("id"), name, target.optInt("contextWindow"))
         var waited = 0
         while (waited < 150) {
             delay(200)
@@ -2810,7 +2821,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val name = target.optString("name")
-            chooseModel(target.optString("provider"), target.optString("id"), name)
+            chooseModel(target.optString("provider"), target.optString("id"), name, target.optInt("contextWindow"))
             delay(1500)
             runCatching { refresh() }
             delay(500)

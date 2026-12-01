@@ -35,7 +35,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.19.1";
+const VERSION = "2.19.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -2928,12 +2928,28 @@ function displayModelError(error) {
   return /thinking.loop/i.test(message) ? "OMP oppdaget gjentakende resonnering." : message;
 }
 
+/** Providers that run on this machine and never need an API key. */
+const LOCAL_MODEL_PROVIDERS = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio", "lm-studio", "local"]);
+
+function providerHasKey(provider) {
+  const name = String(provider || "").toLowerCase();
+  if (!name) return false;
+  if (LOCAL_MODEL_PROVIDERS.has(name)) return true;
+  const saved = (CONFIG.providers || {})[name] || {};
+  return !!(saved.apiKey || saved.key);
+}
+
 function publicModel(model) {
   if (!model) return null;
+  const provider = model.provider;
+  // A cloud model without a key would fail on every send. Say so up front so
+  // the apps can mark it (or offer to add the key) instead of letting the user
+  // pick a dead end.
+  const usable = providerHasKey(provider);
   return {
     id: model.id,
     name: model.name || model.id,
-    provider: model.provider,
+    provider: provider,
     api: model.api,
     reasoning: !!model.reasoning,
     input: model.input || ["text"],
@@ -2941,6 +2957,9 @@ function publicModel(model) {
     maxTokens: model.maxTokens ?? null,
     cost: model.cost || null,
     thinking: model.thinking || null,
+    usable: usable,
+    requiresKey: !usable,
+    local: LOCAL_MODEL_PROVIDERS.has(String(provider || "").toLowerCase()),
   };
 }
 

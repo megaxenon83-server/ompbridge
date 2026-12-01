@@ -1541,6 +1541,7 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
 @Composable
 private fun ModelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState()
+    var missingKey by remember { mutableStateOf<org.json.JSONObject?>(null) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).verticalScroll(rememberScrollState())) {
             Text(t("Velg modell", "Choose model"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -1554,13 +1555,23 @@ private fun ModelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
                     val id = model.optString("id")
                     val name = model.optString("name").ifBlank { id }
                     val current = name == vm.activeModelName
+                    // A cloud model without an API key fails on every send. Mark it
+                    // and explain instead of letting the user pick a dead end.
+                    val needsKey = model.optBoolean("requiresKey")
                     Row(
-                        Modifier.fillMaxWidth().clickable { vm.chooseModel(provider, id, name); onDismiss() }.padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().clickable {
+                            if (needsKey) missingKey = model
+                            else { vm.chooseModel(provider, id, name, model.optInt("contextWindow")); onDismiss() }
+                        }.padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(name, style = MaterialTheme.typography.bodyMedium)
-                            Text("$provider/$id", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "$provider/$id" + if (needsKey) t(" · mangler API-nøkkel", " · missing API key") else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (needsKey) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (current) {
                             Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary,
@@ -1596,6 +1607,23 @@ private fun ModelSheet(vm: AppViewModel, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+    missingKey?.let { model ->
+        val provider = model.optString("provider")
+        val name = model.optString("name").ifBlank { model.optString("id") }
+        AlertDialog(
+            onDismissRequest = { missingKey = null },
+            title = { Text(t("API-nøkkel mangler", "API key missing")) },
+            text = {
+                Text(
+                    t(
+                        "$name krever en API-nøkkel for $provider. Legg den inn i Innstillinger → Leverandører, og velg modellen etterpå.",
+                        "$name needs an API key for $provider. Add it in Settings → Providers, then pick the model again.",
+                    ),
+                )
+            },
+            confirmButton = { TextButton(onClick = { missingKey = null }) { Text(t("OK", "OK")) } },
+        )
     }
 }
 
