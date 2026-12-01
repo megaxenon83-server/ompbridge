@@ -310,9 +310,10 @@ private fun ChatScreen(vm: ChatViewModel) {
     when (dialog) {
         "theme" -> ThemeDialog(vm, onClose = { dialog = null })
         "layout" -> LayoutDialog(vm, onClose = { dialog = null })
+        "diagnostics" -> DiagnosticsDialog(vm, onClose = { dialog = null })
         "model" -> ModelDialog(vm, onClose = { dialog = null })
         "new" -> NewChatDialog(vm, onClose = { dialog = null })
-        "settings" -> SettingsDialog(vm, onClose = { dialog = null }, onOpenTheme = { dialog = "theme" }, onOpenProviders = { dialog = "providers" }, onOpenModels = { dialog = null }, onOpenQr = { dialog = null }, onOpenLayout = { dialog = "layout" })
+        "settings" -> SettingsDialog(vm, onClose = { dialog = null }, onOpenTheme = { dialog = "theme" }, onOpenProviders = { dialog = "providers" }, onOpenModels = { dialog = null }, onOpenQr = { dialog = null }, onOpenLayout = { dialog = "layout" }, onOpenDiagnostics = { dialog = "diagnostics" })
     }
     renameTarget?.let { session -> RenameDialog(vm, session, onClose = { renameTarget = null }) }
     archiveTarget?.let { session -> ArchiveDialog(vm, session, onClose = { archiveTarget = null }) }
@@ -1019,7 +1020,7 @@ private fun Composer(vm: ChatViewModel, onOpenModels: () -> Unit, onOpenSettings
 
 // ------------------------------------------------------------------ helpers
 
-private const val APP_VERSION = "0.15.0"
+private const val APP_VERSION = "0.16.0"
 
 fun copyToClipboard(text: String) {
     runCatching {

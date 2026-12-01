@@ -1,3 +1,37 @@
+## Bridge 2.19.0 / Desktop 0.16.0 / Android 1.5.0 (ikke publisert) — Drift-menyen
+
+Ny meny under **Innstillinger → Drift og feilsøking** i begge appene. Alt som før krevde en
+terminal eller et nytt installasjonsprogram er nå ett trykk unna, og loggen sladdes før den vises.
+
+- **Status** — bridgeversjon og oppetid, paringsadresse, OMP funnet/mangler, og et sammendrag av
+  doctor-sjekkene.
+- **Handlinger** — start bridgen på nytt (med bekreftelse), stopp alle kjøringer, rydd opp
+  (avslutter foreldreløse `omp.exe`-agenter).
+- **Doctor** — ni sjekker med grønt/rødt og en konkret fiks: HTTP/HTTPS-port, TLS-sertifikatets
+  gyldighet, OMP-binær, skrivbar samtalemappe, ledig disk, foreldreløse agenter, paringsnøkkel og
+  resident modell.
+- **Modeller og VRAM** — hvilke modellservere som kjører og er lastet, med «Last ut», «Stopp»,
+  «Start» og «Start på nytt» per server (Ollama vises som ekstern tjeneste uten start/stopp).
+- **Logg** — bridge.log eller stderr, filtrert på INFO/WARN/ERROR, sladdet for paringsnøkkel,
+  API-nøkler og GitHub-tokens, med «Kopier loggen».
+- **Diagnostikk-pakke** — laster ned en JSON med versjoner, maskinvare, doctor, servere, config
+  uten hemmeligheter og de siste logglinjene.
+- **Disk** — størrelse på samtaler, OMP-binær, Ollama-modeller, bridge-logger og modeller, pluss
+  ledig plass.
+- **Oppdatering** — nyeste utgivelse fra GitHub sammenlignet med det du kjører.
+- **Nettverk og paring** — maskinnavn, adresser, Tailscale-indikator og paringslenken.
+
+Nye bridge-endepunkter: `GET /api/doctor`, `GET /api/logs` (sladdet), `POST /api/local/servers/restart`,
+`POST /api/bridge/restart` (starter `Bridge.ps1 -Action Restart` løsrevet), `GET /api/network`,
+`GET /api/diagnostics/disk`, `GET /api/diagnostics/bundle`, `GET /api/update/check`,
+`POST /api/maintenance/stop-all` og `POST /api/maintenance/cleanup`. `Bridge.ps1` har fått
+handlingen `Restart`.
+
+Testet: API-suiten 53/53 (inkludert at logg og diagnostikk-pakke ikke lekker tokenet) og de øvrige
+suite-ne grønne. Android-skjermen er verifisert på enhet (alle ni sjekker grønne, «Rydd opp» fjernet
+en foreldreløs agent og doctor gikk fra «1 av 9 feiler» til «alle 9 OK»). Desktop-dialogen er bygget
+og installert, men kunne ikke klikkes gjennom i denne økten fordi Flight Simulator hadde fokus.
+
 ## Bridge 2.18.2 / Desktop 0.15.0 / Android 1.4.0 — prefill blir ikke lenger ryddet som fastlåst
 
 Feil i `engineActivity`: OMP oppgir modell-id med leverandørprefiks (`llama.cpp/inkling-2-mini-polystrata`)

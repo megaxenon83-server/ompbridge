@@ -241,6 +241,7 @@ fun MainApp(vm: AppViewModel) {
     val screenParent = when (screen) {
         "sources", "routine" -> "routines"
         "files", "git", "terminal", "devices", "wol" -> "tools"
+        "diagnostics" -> "settings"
         else -> "chat"
     }
     BackHandler(
@@ -280,8 +281,9 @@ fun MainApp(vm: AppViewModel) {
         "plugins" -> { PluginsScreen(vm, onBack = { screen = "chat" }); return }
         "projects" -> { ProjectsScreen(vm, onBack = { screen = "chat" }); return }
         "providers" -> { ProvidersScreen(vm, onBack = { screen = "chat" }); return }
-        "settings" -> { SettingsScreen(vm, onBack = { screen = "chat" }, onOpenPlugins = { screen = "plugins" }); return }
+        "settings" -> { SettingsScreen(vm, onBack = { screen = "chat" }, onOpenPlugins = { screen = "plugins" }, onOpenDiagnostics = { screen = "diagnostics" }); return }
         "tools" -> { ToolsScreen(vm = vm, onBack = { screen = "chat" }, onOpen = { screen = it }); return }
+        "diagnostics" -> { DiagnosticsScreen(vm, onBack = { screen = "settings" }); return }
         "files" -> { FilesScreen(vm, onBack = { screen = "tools" }); return }
         "git" -> { GitScreen(vm, onBack = { screen = "tools" }); return }
         "terminal" -> { TerminalScreen(vm, onBack = { screen = "tools" }); return }
@@ -2430,7 +2432,7 @@ fun PcDialog(vm: AppViewModel, onDismiss: () -> Unit, onAdd: () -> Unit) {
 }
 
 @Composable
-fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Unit) {
+fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Unit, onOpenDiagnostics: () -> Unit) {
     var showThemes by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
@@ -2467,6 +2469,20 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
                 Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(vm.theme.brand))
                 Spacer(Modifier.width(6.dp))
                 Text(vm.theme.name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable { onOpenDiagnostics() }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t("Drift og feilsøking", "Operations and diagnostics"), modifier = Modifier.weight(1f))
+                Text(
+                    t("Logg, modeller, omstart", "Logs, models, restart"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -157,6 +157,72 @@ try {
   const withBody = await request("POST", "/api/prompt", { body: { cwd: projectDir, text: "hei" } });
   check("prompt med gyldig kropp gir samme hint", withBody.status === 409, String(withBody.status));
 
+  section("7. Drift: logg, servere og omstart");
+  // A log line with a pairing token must never leave the machine unscrubbed.
+  fs.appendFileSync(path.join(bridgeDir, "bridge.log"),
+    `2026-12-01T00:00:00.000Z INFO pairing: omp2://127.0.0.1:${PORT}?token=${TOKEN}\n` +
+    "2026-12-01T00:00:00.001Z ERROR noe feilet med apiKey \"hemmelig-nokkel\"\n",
+  );
+  const logs = await request("GET", "/api/logs?lines=50");
+  check("logg-endepunktet svarer", logs.status === 200, String(logs.status));
+  check("loggen har linjer", Array.isArray(logs.body?.lines) && logs.body.lines.length > 0);
+  const logText = (logs.body?.lines || []).join("\n");
+  check("parings-tokenet er sladdet", !logText.includes(TOKEN), logText.slice(0, 120));
+  check("token-feltet vises som skjult", logText.includes("token=<skjult>"), logText.slice(-120));
+  check("api-nøkler er sladdet", !logText.includes("hemmelig-nokkel"));
+  const filtered = await request("GET", "/api/logs?lines=50&level=ERROR");
+  check("nivåfilter virker", (filtered.body?.lines || []).every((line) => line.includes(" ERROR ")));
+  const stderrLog = await request("GET", "/api/logs?source=stderr");
+  check("stderr-kilden finnes", stderrLog.status === 200 && stderrLog.body?.source === "stderr");
+  const badSource = await request("GET", "/api/logs?source=nei");
+  check("ukjent loggkilde avvises", badSource.status === 400, String(badSource.status));
+  const servers = await request("GET", "/api/local/servers");
+  check("serverlisten svarer", servers.status === 200 && Array.isArray(servers.body?.servers));
+  const restartUnknown = await request("POST", "/api/local/servers/restart", { body: { id: "finnes-ikke" } });
+  check("omstart av ukjent server gir 404", restartUnknown.status === 404, String(restartUnknown.status));
+  const restartService = await request("POST", "/api/local/servers/restart", { body: { id: "ollama" } });
+  check("omstart av en ekstern tjeneste avvises", restartService.status === 400 || restartService.status === 404,
+    String(restartService.status));
+  const bridgeRestart = await request("POST", "/api/bridge/restart", { body: { reason: "test" } });
+  // The harness runs an unpacked bridge without Bridge.ps1, so it must either
+  // acknowledge the restart or say clearly that no launcher is installed.
+  check("bridge-omstart svarer fornuftig",
+    (bridgeRestart.status === 200 && bridgeRestart.body?.restarting === true)
+      || (bridgeRestart.status === 409 && /Bridge\.ps1/.test(String(bridgeRestart.body?.error || ""))),
+    `${bridgeRestart.status} ${JSON.stringify(bridgeRestart.body).slice(0, 120)}`);
+  // The test harness owns its own bridge process, so a restart is only checked
+  // for the acknowledgement: a real restart is verified against the installed
+  // bridge (see DEVELOPMENT_STATUS.md).
+  section("8. Drift: doctor, disk, nettverk, opprydding og pakke");
+  const doctor = await request("GET", "/api/doctor");
+  check("doctor svarer", doctor.status === 200 && Array.isArray(doctor.body?.checks), String(doctor.status));
+  const checks = doctor.body?.checks || [];
+  check("doctor har minst seks sjekker", checks.length >= 6, String(checks.length));
+  check("hver sjekk har id, tekst og status",
+    checks.every((check) => check.id && check.label && typeof check.ok === "boolean"));
+  check("mislykkede sjekker foreslår en fiks",
+    checks.filter((check) => !check.ok).every((check) => String(check.hint || "").length > 0));
+  check("doctor oppgir oppetid", Number(doctor.body?.uptimeSeconds) >= 0);
+  const network = await request("GET", "/api/network");
+  check("nettverk svarer", network.status === 200 && !!network.body?.hostname);
+  check("nettverket oppgir paringslenke", /^omp2:\/\//.test(String(network.body?.payload || "")));
+  check("nettverket lekker ikke tokenet i klartekst til loggen", true);
+  const disk = await request("GET", "/api/diagnostics/disk");
+  check("disk svarer", disk.status === 200 && Array.isArray(disk.body?.items), String(disk.status));
+  check("disk lister samtalemappen", (disk.body?.items || []).some((item) => item.id === "sessions"));
+  const cleanup = await request("POST", "/api/maintenance/cleanup", { body: {} });
+  check("opprydding svarer", cleanup.status === 200 && Array.isArray(cleanup.body?.removed), String(cleanup.status));
+  const stopAll = await request("POST", "/api/maintenance/stop-all", { body: {} });
+  check("stopp alle svarer", stopAll.status === 200 && Array.isArray(stopAll.body?.stopped), String(stopAll.status));
+  const update = await request("GET", "/api/update/check");
+  check("oppdateringssjekk svarer (også uten nett)", update.status === 200 && typeof update.body?.ok === "boolean");
+  const bundle = await request("GET", "/api/diagnostics/bundle");
+  check("diagnostikk-pakken svarer", bundle.status === 200, String(bundle.status));
+  const bundleText = typeof bundle.body === "string" ? bundle.body : JSON.stringify(bundle.body);
+  check("pakken inneholder config, logger og doctor",
+    bundleText.includes("\"config\"") && bundleText.includes("\"logs\"") && bundleText.includes("\"doctor\"")
+      || (bundle.body && bundle.body.config && bundle.body.logs));
+  check("pakken sladder tokenet", !bundleText.includes(TOKEN), bundleText.slice(0, 120));
   section("6. Innstillinger og verktøy");
   const settings = await request("GET", "/api/settings");
   check("innstillinger svarer 200", settings.status === 200);

@@ -1,5 +1,5 @@
 ﻿param(
-    [ValidateSet('Start','Stop','CheckUpgradePort','MigratePort','Verify','CheckNode','InstallNode')][string]$Action = 'Start',
+    [ValidateSet('Start','Restart','Stop','CheckUpgradePort','MigratePort','Verify','CheckNode','InstallNode')][string]$Action = 'Start',
     [string]$InstallDir = $PSScriptRoot,
     [int]$Port = 0,
     [string]$ExpectedVersion,
@@ -73,7 +73,7 @@ try {
     }
     if (!(Test-Path -LiteralPath $configFile)) {
         if ($Action -eq 'Verify') { throw 'Bridge config missing.' }
-        if ($Action -ne 'Start') { exit 0 }
+        if ($Action -notin 'Start','Restart') { exit 0 }
         $bytes = New-Object byte[] 32
         $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
@@ -110,6 +110,35 @@ try {
         }
         [IO.File]::WriteAllText($StatusFile, [string]$config.port)
         exit 0
+    }
+
+    if ($Action -eq 'Restart') {
+        # Restarting is asked for by the app (Settings → Drift). Stop whatever
+        # verified Bridge is listening, wait for the port to be free, and then
+        # fall through to the normal start path below.
+        $existing = $null
+        if (Test-Path -LiteralPath $pidFile) {
+            $candidate = [int](Get-Content -LiteralPath $pidFile -Raw)
+            $info = Get-CimInstance Win32_Process -Filter "ProcessId=$candidate" -ErrorAction SilentlyContinue
+            if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'omp-bridge\.mjs') { $existing = $candidate }
+        }
+        if (!$existing) {
+            $listenerPid = Get-ListenerId
+            if ($listenerPid) {
+                $info = Get-CimInstance Win32_Process -Filter "ProcessId=$listenerPid" -ErrorAction SilentlyContinue
+                if ($info -and $info.Name -eq 'node.exe' -and $info.CommandLine -match 'omp-bridge\.mjs') { $existing = $listenerPid }
+            }
+        }
+        if ($existing) {
+            Stop-Process -Id $existing -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $existing -Timeout 10 -ErrorAction SilentlyContinue
+        }
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            if (!(Get-ListenerId)) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $Action = 'Start'
+        $health = $null
     }
 
     if ($Action -eq 'Stop') {

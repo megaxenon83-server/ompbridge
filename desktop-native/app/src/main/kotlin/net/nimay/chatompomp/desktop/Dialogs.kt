@@ -360,7 +360,7 @@ fun NewChatDialog(vm: ChatViewModel, onClose: () -> Unit) {
 
 /** Chat settings: language, theme, model and the bridge we are connected to. */
 @Composable
-fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit, onOpenQr: () -> Unit, onOpenLayout: () -> Unit) {
+fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Unit, onOpenProviders: () -> Unit, onOpenModels: () -> Unit, onOpenQr: () -> Unit, onOpenLayout: () -> Unit, onOpenDiagnostics: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         Surface(
             shape = RoundedCornerShape(18.dp),
@@ -419,6 +419,21 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                     Text(t("Layout", "Layout"), modifier = Modifier.weight(1f))
                     Text(
                         vm.sidebarLayout.title(vm.lang),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 4.dp))
+                }
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onOpenDiagnostics() }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Drift og feilsøking", "Operations and diagnostics"), modifier = Modifier.weight(1f))
+                    Text(
+                        t("Logg, modeller, omstart", "Logs, models, restart"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                     )

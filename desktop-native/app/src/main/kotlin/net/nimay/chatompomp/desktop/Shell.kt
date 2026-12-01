@@ -141,6 +141,7 @@ fun CodexShell(
     var showSettings by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showLayout by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var showNewProject by remember { mutableStateOf(false) }
     var showProviders by remember { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
@@ -149,9 +150,10 @@ fun CodexShell(
     vm.approval?.let { ApprovalDialog(vm, it) }
     if (showModel) ModelDialog(vm) { showModel = false }
     if (showNew) NewChatDialog(vm) { showNew = false }
-    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true }, { showSettings = false; showProviders = true }, { showSettings = false; showModels = true }, { showSettings = false; showQr = true }, { showSettings = false; showLayout = true })
+    if (showSettings) SettingsDialog(vm, { showSettings = false }, { showSettings = false; showTheme = true }, { showSettings = false; showProviders = true }, { showSettings = false; showModels = true }, { showSettings = false; showQr = true }, { showSettings = false; showLayout = true }, { showSettings = false; showDiagnostics = true })
     if (showTheme) ThemeDialog(vm) { showTheme = false }
     if (showLayout) LayoutDialog(vm) { showLayout = false }
+    if (showDiagnostics) DiagnosticsDialog(vm) { showDiagnostics = false }
     if (showNewProject) NewProjectDialog(vm) { showNewProject = false }
     if (showProviders) ProvidersDialog(vm) { showProviders = false }
     if (showModels) ModelsDialog(vm) { showModels = false }

@@ -35,7 +35,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.18.2";
+const VERSION = "2.19.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -3999,6 +3999,213 @@ function normalizedFs(p) {
   return String(p).replace(/\\/g, "/");
 }
 
+// --------------------------------------------------------------- diagnostics
+
+const BOOT_AT = Date.now();
+
+function uptimeSeconds() {
+  return Math.round((Date.now() - BOOT_AT) / 1000);
+}
+
+function tcpListening(port, timeoutMs = 700) {
+  return new Promise((resolve) => {
+    import("node:net").then(({ default: net }) => {
+      const socket = net.connect({ host: "127.0.0.1", port: Number(port) });
+      let settled = false;
+      const done = (value) => {
+        if (settled) return;
+        settled = true;
+        try { socket.destroy(); } catch {}
+        resolve(value);
+      };
+      socket.setTimeout(timeoutMs, () => done(false));
+      socket.once("connect", () => done(true));
+      socket.once("error", () => done(false));
+    }).catch(() => resolve(false));
+  });
+}
+
+function folderSize(dir, cap = 40000) {
+  let bytes = 0;
+  let files = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const current = stack.pop();
+    let entries = [];
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) { stack.push(full); continue; }
+      if (!entry.isFile()) continue;
+      try { bytes += fs.statSync(full).size; } catch {}
+      files += 1;
+      if (files >= cap) return { bytes, files, truncated: true };
+    }
+  }
+  return { bytes, files, truncated: false };
+}
+
+function diskFreeBytes(dir) {
+  try {
+    const stats = fs.statfsSync(dir);
+    return Math.round(stats.bavail * stats.bsize);
+  } catch { return null; }
+}
+
+function powershellPath() {
+  const root = process.env.SystemRoot || "C:\\Windows";
+  const full = path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return fs.existsSync(full) ? full : "powershell.exe";
+}
+
+/** Every omp.exe on the machine, with the project folder it runs in. */
+function listOmpAgents() {
+  return new Promise((resolve) => {
+    const script = "Get-CimInstance Win32_Process -Filter \"Name='omp.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+    execFile(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 8000 }, (error, stdout) => {
+        if (error || !stdout) return resolve([]);
+        try {
+          const parsed = JSON.parse(stdout);
+          const list = Array.isArray(parsed) ? parsed : [parsed];
+          return resolve(list.map((item) => {
+            const match = String(item.CommandLine || "").match(/--cwd\s+"?([^"]+)"?/);
+            return { pid: Number(item.ProcessId), cwd: match ? match[1].trim() : "" };
+          }));
+        } catch { resolve([]); }
+      });
+  });
+}
+
+/** The checks behind Settings → Drift. Each one says what is wrong and how to fix it. */
+async function doctorChecks() {
+  const checks = [];
+  const push = (id, ok, label, detail, hint) => checks.push({
+    id, ok, label, detail: detail || "", hint: ok ? "" : (hint || ""),
+  });
+
+  const httpUp = await tcpListening(CONFIG.port);
+  push("http", httpUp, "HTTP-port " + CONFIG.port, httpUp ? "lytter" : "ingen lytter",
+    "Start bridgen på nytt fra Drift, eller bruk «Start OMP Bridge» i Start-menyen.");
+
+  if (CONFIG.httpsPort) {
+    const tlsUp = await tcpListening(CONFIG.httpsPort);
+    push("tls", tlsUp, "HTTPS-port " + CONFIG.httpsPort, tlsUp ? "lytter" : "ingen lytter",
+      "Sjekk brannmuren, eller start bridgen på nytt.");
+  }
+
+  if (tlsMaterial && tlsMaterial.parsed) {
+    const days = Math.round((Date.parse(tlsMaterial.parsed.validTo) - Date.now()) / 86400000);
+    push("cert", days > 14, "TLS-sertifikat", days + " dager igjen",
+      "Slett bridge\\tls og start på nytt for et nytt sertifikat (alle telefoner må pares på nytt).");
+  }
+
+  const omp = ompStatus();
+  push("omp", !!omp.available, "OMP-binær", omp.available ? (omp.exec || "funnet") : "mangler",
+    "Bruk «Installer OMP» i appen, eller pek OMP_BIN til omp.exe.");
+
+  let sessionsWritable = false;
+  try {
+    fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
+    const probe = path.join(SESSIONS_ROOT, ".doctor-" + process.pid);
+    fs.writeFileSync(probe, "ok");
+    fs.rmSync(probe, { force: true });
+    sessionsWritable = true;
+  } catch {}
+  push("sessions", sessionsWritable, "Samtalemappen", sessionsWritable ? SESSIONS_ROOT : "ikke skrivbar",
+    "Sjekk rettighetene til " + SESSIONS_ROOT + ".");
+
+  const free = diskFreeBytes(process.env.LOCALAPPDATA || "C:\\");
+  const freeGb = free == null ? null : free / 1073741824;
+  push("disk", free == null ? true : freeGb > 2, "Ledig diskplass",
+    freeGb == null ? "ukjent" : freeGb.toFixed(1) + " GB", "Frigjør plass; logger og modeller trenger rom.");
+
+  const agents = await listOmpAgents();
+  const live = [...runtimes.values()];
+  const orphans = agents.filter((agent) => agent.cwd && !live.some((runtime) => samePath(runtime.cwd, agent.cwd)));
+  push("agents", orphans.length === 0, "OMP-agenter",
+    orphans.length === 0 ? agents.length + " aktive" : orphans.length + " foreldreløse",
+    "Kjør «Rydd opp» i Drift for å avslutte dem.");
+
+  push("token", String(CONFIG.token || "").length === 64, "Paringsnøkkel",
+    String(CONFIG.token || "").length + " tegn", "Slett bridge\\config.json og start på nytt (alle må pares på nytt).");
+
+  const resident = localModels.readResident();
+  push("resident", true, "Resident modell", resident && resident.id ? resident.id : "ingen", "");
+
+  return checks;
+}
+
+function configForDiagnostics() {
+  const copy = JSON.parse(JSON.stringify(CONFIG || {}));
+  copy.token = "<skjult>";
+  if (copy.providers) {
+    for (const key of Object.keys(copy.providers)) {
+      if (copy.providers[key] && typeof copy.providers[key] === "object") {
+        copy.providers[key].apiKey = "<skjult>";
+        copy.providers[key].key = "<skjult>";
+      }
+    }
+  }
+  return copy;
+}
+
+async function releaseInfo() {
+  const response = await fetch("https://api.github.com/repos/megaxenon83-server/ompbridge/releases/latest", {
+    headers: { "user-agent": "omp-bridge/" + VERSION, accept: "application/vnd.github+json" },
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const data = await response.json();
+  const assets = Array.isArray(data.assets) ? data.assets : [];
+  const apk = assets.map((asset) => String(asset.name || "")).find((name) => /^Chat-OMP-OMP-Native-[\d.]+\.apk$/.test(name));
+  const desktop = assets.map((asset) => String(asset.name || "")).find((name) => /^OMP-Desktop-Setup-[\d.]+-win-x64\.exe$/.test(name));
+  return {
+    tag: data.tag_name || "",
+    name: data.name || "",
+    publishedAt: data.published_at || "",
+    apk: apk || "",
+    desktop: desktop || "",
+    bridge_current: VERSION,
+    outdated: String(data.tag_name || "").replace(/^omp-bridge-/, "") !== VERSION,
+  };
+}
+
+/**
+ * Secrets must never leave the machine through a log or diagnostics call: the
+ * bridge log contains the pairing payload (token) and provider keys. Quoted
+ * values after a secret keyword are always scrubbed; unquoted ones only when
+ * they are long enough to be a real token, so ordinary prose survives.
+ */
+function redactSecrets(text) {
+  return String(text || "")
+    .replace(/(token=)[A-Za-z0-9._-]+/gi, "$1<skjult>")
+    .replace(/(fp=)[A-Za-z0-9]+/gi, "$1<skjult>")
+    .replace(/("(?:apiKey|api_key|key|token|credential|password)"\s*:\s*")[^"]*(")/gi, "$1<skjult>$2")
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, "$1<skjult>")
+    .replace(/(gh[pousr]_[A-Za-z0-9]{10,})/g, "<skjult>")
+    .replace(/(sk-[A-Za-z0-9]{10,})/g, "<skjult>")
+    .replace(/((?:apiKey|api_key|apikey|secret|token|credential|password)["']?\s*[:=]?\s*)(["'])([^"']{6,})\2/gi, "$1$2<skjult>$2")
+    .replace(/((?:apiKey|api_key|apikey|secret|token|credential|password)["']?\s*[:=]\s*)([A-Za-z0-9._-]{16,})/gi, "$1<skjult>");
+}
+
+function readLogTail(file, { lines = 200, level = "" } = {}) {
+  if (!file || !fs.existsSync(file)) return { file, exists: false, total: 0, lines: [] };
+  const all = fs.readFileSync(file, "utf8").split(/\r?\n/).filter(Boolean);
+  const wanted = String(level || "").toUpperCase();
+  const filtered = wanted
+    ? all.filter((line) => new RegExp("\\s" + wanted + "\\s").test(line))
+    : all;
+  const limit = Math.max(1, Math.min(2000, Number(lines) || 200));
+  return {
+    file,
+    exists: true,
+    total: all.length,
+    returned: Math.min(limit, filtered.length),
+    lines: filtered.slice(-limit).map((line) => redactSecrets(line)),
+  };
+}
+
 function json(res, status, body) {
   const payload = JSON.stringify(body);
   res.writeHead(status, {
@@ -6636,7 +6843,216 @@ async function handle(req, res) {
           return json(res, 200, { ok: false, error: String(error?.message || error) });
         }
         return json(res, 200, { ok: false, error: "Fant ikke modellen (verken Ollama eller registrert server)." });
-      }      case "GET /api/local/servers": {
+      }      case "GET /api/logs": {
+        try {
+          const url = new URL(req.url, "http://127.0.0.1");
+          const lines = Number(url.searchParams.get("lines") || 200);
+          const level = String(url.searchParams.get("level") || "");
+          const want = String(url.searchParams.get("source") || "bridge").toLowerCase();
+          const sources = {
+            bridge: path.join(HERE, "bridge.log"),
+            stderr: path.join(HERE, "bridge.stderr.log"),
+            stdout: path.join(HERE, "bridge.stdout.log"),
+          };
+          if (want === "all") {
+            return json(res, 200, {
+              ok: true,
+              files: Object.fromEntries(Object.entries(sources).map(([key, file]) => [key, readLogTail(file, { lines, level })])),
+            });
+          }
+          const file = sources[want];
+          if (!file) return json(res, 400, { ok: false, error: "Ukjent loggkilde. Bruk bridge, stderr, stdout eller all." });
+          const result = readLogTail(file, { lines, level });
+          return json(res, 200, { ok: true, source: want, ...result });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "POST /api/local/servers/restart": {
+        try {
+          const body = await readBody(req);
+          const servers = localModels.loadManagedServers();
+          const server = servers.find((item) => (item.id || (item.provider ? item.provider + "/" + item.modelId : String(item.port))) === String(body.id || ""));
+          if (!server) return json(res, 404, { ok: false, error: "Fant ikke serveren." });
+          if (server.service) return json(res, 400, { ok: false, error: "Dette er en tjeneste som kjÃ¸rer selv." });
+          await localModels.stopManagedServer(server).catch(() => {});
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          await localModels.startManagedServer(server, () => {});
+          return json(res, 200, { ok: true, server: await localModels.serverStatus(server) });
+        } catch (error) {
+          return json(res, 409, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "POST /api/bridge/restart": {
+        try {
+          const body = await readBody(req);
+          // Restarting ourselves has to happen in another process: spawn the
+          // launcher detached, answer the caller first, then exit. Clients poll
+          // /api/health until it is back.
+          const appDir = path.resolve(HERE, "..");
+          const script = path.join(appDir, "Bridge.ps1");
+          if (!fs.existsSync(script)) {
+            return json(res, 409, { ok: false, error: "Omstart krever en installert bridge (Bridge.ps1 mangler)." });
+          }
+          const restartCommand = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Action", "Restart", "-InstallDir", appDir];
+          const { spawn } = await import("node:child_process");
+          // powershell.exe is not always on PATH (tests, services, restricted envs).
+          const powershell = process.env.SystemRoot
+            ? path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+            : "powershell.exe";
+          const launcher = fs.existsSync(powershell) ? powershell : "powershell.exe";
+          log("info", "Restart bedt om av appen" + (body?.reason ? " (" + String(body.reason).slice(0, 60) + ")" : ""));
+          const child = spawn(launcher, restartCommand, { cwd: appDir, detached: true, stdio: "ignore", windowsHide: true });
+          child.on("error", (error) => log("warn", "Kunne ikke starte omstart: " + error.message));
+          child.unref();
+          json(res, 200, { ok: true, restarting: true, message: "Bridgen starter pÃ¥ nytt." });
+          setTimeout(() => { try { process.exit(0); } catch {} }, 800);
+          return true;
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/doctor": {
+        try {
+          const checks = await doctorChecks();
+          return json(res, 200, {
+            ok: checks.every((check) => check.ok),
+            uptimeSeconds: uptimeSeconds(),
+            version: VERSION,
+            checks,
+            at: Date.now(),
+          });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/network": {
+        try {
+          const candidates = pairingAddresses();
+          const preferred = candidates[0]?.address || "127.0.0.1";
+          const addresses = lanAddresses();
+          return json(res, 200, {
+            ok: true,
+            hostname: os.hostname(),
+            port: CONFIG.port,
+            httpsPort: CONFIG.httpsPort || null,
+            hosts: addresses,
+            candidates,
+            tailscale: addresses.some((address) => /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(String(address))),
+            payload: "omp2://" + preferred + ":" + CONFIG.port + "?token=" + CONFIG.token,
+            securePayload: securePairingPayload(preferred),
+            tls: !!tlsMaterial,
+            fingerprint: tlsMaterial ? tlsMaterial.fingerprint : null,
+          });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/diagnostics/disk": {
+        try {
+          const localAppData = process.env.LOCALAPPDATA || process.cwd();
+          const targets = [
+            { id: "sessions", label: "Samtaler", dir: SESSIONS_ROOT },
+            { id: "omp", label: "OMP-binær", dir: path.join(localAppData, "omp") },
+            { id: "ollama", label: "Ollama-modeller", dir: path.join(os.homedir(), ".ollama", "models") },
+            { id: "bridge", label: "Bridge-logger", dir: HERE },
+            { id: "models", label: "Bridge-modeller", dir: path.join(HERE, "models") },
+          ];
+          const items = targets.map((target) => {
+            const exists = fs.existsSync(target.dir);
+            const size = exists && fs.statSync(target.dir).isDirectory() ? folderSize(target.dir) : { bytes: 0, files: 0, truncated: false };
+            return { ...target, exists, ...size };
+          });
+          const free = diskFreeBytes(localAppData);
+          return json(res, 200, { ok: true, freeBytes: free, items, at: Date.now() });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/update/check": {
+        try {
+          return json(res, 200, { ok: true, ...(await releaseInfo()), at: Date.now() });
+        } catch (error) {
+          return json(res, 200, { ok: false, offline: true, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/diagnostics/bundle": {
+        try {
+          const servers = await localModels.listServers().catch(() => []);
+          const payload = {
+            generatedAt: new Date().toISOString(),
+            bridge: {
+              version: VERSION,
+              uptimeSeconds: uptimeSeconds(),
+              port: CONFIG.port,
+              httpsPort: CONFIG.httpsPort || null,
+              platform: process.platform,
+              arch: process.arch,
+              node: process.version,
+            },
+            hardware: await detectHardware().catch(() => null),
+            doctor: await doctorChecks().catch(() => []),
+            servers,
+            resident: localModels.readResident() || null,
+            config: configForDiagnostics(),
+            logs: {
+              bridge: readLogTail(path.join(HERE, "bridge.log"), { lines: 400 }),
+              stderr: readLogTail(path.join(HERE, "bridge.stderr.log"), { lines: 200 }),
+            },
+          };
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          const body = JSON.stringify(payload, null, 2);
+          res.writeHead(200, {
+            "content-type": "application/json; charset=utf-8",
+            "content-disposition": "attachment; filename=\"omp-diagnostics-" + stamp + ".json\"",
+          });
+          res.end(body);
+          return true;
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "POST /api/maintenance/stop-all": {
+        const stopped = [];
+        for (const runtime of runtimes.values()) {
+          if (!runtime.turn && !runtime.modelPreparation) continue;
+          try {
+            if (runtime.modelPreparation) runtime.modelPreparation.cancelled = true;
+            for (const id of [...(runtime.pendingUi || new Map()).keys()]) {
+              try { runtime.write({ type: "extension_ui_response", id, cancelled: true }); } catch {}
+            }
+            runtime.pendingUi?.clear();
+            await runtime.rpc("abort", {}, 15000).catch(() => {});
+            settleTurn(runtime, "abort_all", { changes: "cancel", ok: false });
+            runtime.broadcast({ type: "ui_cancel", cwd: runtime.cwd, targetId: "" });
+            stopped.push(runtime.cwd);
+          } catch (error) {
+            log("warn", "stop-all feilet for " + runtime.cwd + ": " + error.message);
+          }
+        }
+        await localModels.cancelActive().catch(() => {});
+        log("info", "Stopp alle: " + stopped.length + " kjøring(er) avbrutt");
+        return json(res, 200, { ok: true, stopped, at: Date.now() });
+      }
+      case "POST /api/maintenance/cleanup": {
+        try {
+          const agents = await listOmpAgents();
+          const live = [...runtimes.values()];
+          const removed = [];
+          for (const agent of agents) {
+            if (!agent.cwd || live.some((runtime) => samePath(runtime.cwd, agent.cwd))) continue;
+            try {
+              process.kill(agent.pid, "SIGKILL");
+              removed.push({ pid: agent.pid, cwd: agent.cwd });
+            } catch {}
+          }
+          if (removed.length) log("info", "Ryddet " + removed.length + " foreldreløs(e) OMP-agent(er)");
+          return json(res, 200, { ok: true, removed, kept: agents.length - removed.length, at: Date.now() });
+        } catch (error) {
+          return json(res, 500, { ok: false, error: String(error?.message || error) });
+        }
+      }
+      case "GET /api/local/servers": {
         try {
           return json(res, 200, { ok: true, servers: await localModels.listServers() });
         } catch (error) {

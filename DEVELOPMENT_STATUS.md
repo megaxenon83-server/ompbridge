@@ -120,6 +120,26 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   virker (Desktop skrev `sidebarLayout: arbeidsbenk` til `settings.json`, Android byttet drawer
   uten omstart); Desktop 0.15.0 installert og startet i lagret layout med bevart paring over HTTPS.
 
+## Drift-menyen (2.19.0 / 0.16.0 / 1.5.0, ikke publisert)
+
+- **Innstillinger → Drift og feilsøking** i begge appene: status, handlinger (omstart, stopp alle,
+  rydd opp), doctor med ni sjekker, modellservere med last ut/stopp/start/omstart, loggleser med
+  sladding, diagnostikk-pakke (JSON), diskbruk, oppdateringssjekk og nettverk/paring.
+- **Nye endepunkter:** `/api/doctor`, `/api/logs`, `/api/local/servers/restart`,
+  `/api/bridge/restart`, `/api/network`, `/api/diagnostics/disk`, `/api/diagnostics/bundle`,
+  `/api/update/check`, `/api/maintenance/stop-all`, `/api/maintenance/cleanup`.
+- **Sikkerhet:** `redactSecrets()` fjerner paringsnøkkel (`token=…`), `fp=`, API-nøkler i JSON og
+  fritekst, `Bearer`-tokener, `ghp_…` og `sk-…` før logg eller pakke forlater maskinen. Testet:
+  2000 logglinjer ga null treff på rå token, og pakken inneholder `config.token = "<skjult>"`.
+- **`Bridge.ps1 -Action Restart`:** stopper verifisert bridge-prosess, venter til porten er fri og
+  starter på nytt. `POST /api/bridge/restart` svarer først, spawner launcher-en løsrevet og avslutter
+  seg selv 800 ms senere; klientene poller `/api/ping` til den er tilbake (målt til ca. 25 s på
+  denne maskinen).
+- **Verifisert:** API-suiten **53/53** (logg, doctor, disk, cleanup, stop-all, pakke, oppdatering),
+  hele den deterministiske suiten grønn. Android 1.5.0 (72) verifisert på emulator: alle ni sjekker
+  grønne, «Rydd opp» avsluttet én foreldreløs agent og doctor gikk til «alle 9 OK». Desktop 0.16.0 er
+  installert, men dialog-gjennomklikking ble ikke gjort fordi Flight Simulator hadde fokus.
+
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |
