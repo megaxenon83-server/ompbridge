@@ -80,6 +80,13 @@ class MainActivity : ComponentActivity() {
             previous?.uncaughtException(thread, error)
         }
     }
+    override fun onResume() {
+        super.onResume()
+        // Coming back from background: refresh sessions and the current turn so
+        // the app never keeps a dead stream's state.
+        vm.onAppResumed()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

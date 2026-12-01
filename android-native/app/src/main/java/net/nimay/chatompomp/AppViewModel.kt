@@ -202,6 +202,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         themeId = bridge.loadThemeId()
         lang = runCatching { AppLang.valueOf(bridge.loadLang()) }.getOrDefault(AppLang.NB)
         drawerLayout = SidebarLayout.from(bridge.loadDrawerLayout())
+        // Remember which chat was open. The path is on the PC, so existence is
+        // checked against the bridge's session list once it arrives.
+        runCatching {
+            val storedFile = bridge.loadActiveSession()
+            val storedCwd = bridge.loadActiveCwd()
+            if (storedFile.isNotBlank() && storedCwd.isNotBlank()) {
+                activeFile = storedFile
+                activeCwd = storedCwd
+            }
+        }
         chatMode = bridge.loadChatMode().takeIf { it in CHAT_MODES } ?: "build"
         chatLight = bridge.loadChatLight()
         pinned = bridge.pinnedFiles()
@@ -347,6 +357,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     // ---------------------------------------------------------------- data
 
+    /** Called from the activity's onResume: the SSE may have died while we were away. */
+    fun onAppResumed() {
+        if (pairing == null) return
+        refresh()
+        if (activeFile.isNotBlank()) {
+            val info = sessions.firstOrNull { it.file == activeFile }
+            // Reopening reloads transcript, turn cards and the model, exactly as if
+            // the user had tapped the chat again.
+            if (info != null) openSession(info)
+        }
+    }
+    /**
+     * Reopen the chat the user had when the app was last used. Called after the
+     * session list arrives, because the stored path lives on the PC and can only
+     * be validated against the bridge.
+     */
+    private fun restoreActiveSession() {
+        if (activeFile.isBlank()) return
+        val info = sessions.firstOrNull { it.file == activeFile }
+        if (info == null) {
+            activeFile = ""
+            activeCwd = ""
+            bridge.clearActiveSession()
+            return
+        }
+        if (messages.isEmpty()) openSession(info)
+    }
+
     fun refresh() {
         val p = pairing ?: return
         viewModelScope.launch {
@@ -375,6 +413,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (seen >= 0) session.file to seen else null
                 }.toMap()
                 pinned = pinned.filter { file -> sessions.any { it.file == file } }.toSet()
+                restoreActiveSession()
             }.onFailure { error = it.message ?: "Kunne ikke hente samtaler." }
         }
     }
@@ -636,7 +675,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 })
                 activeModelName = name.ifBlank { modelId }
                 syncThinking(provider, modelId)
-            }.onFailure { error = it.message ?: "Kunne ikke bytte modell." }
+            }.onFailure {
+                val failureText = it.message.orEmpty()
+                if (isTurnBusyMessage(failureText)) {
+                    // The bridge is still finishing the previous answer; the
+                    // switch itself is fine, it just has to wait.
+                    turnBusyNotice = failureText
+                } else {
+                    error = it.message ?: "Kunne ikke bytte modell."
+                }
+            }
             modelSwitchText = ""
         }
     }
@@ -692,6 +740,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openSession(info: SessionInfo) {
         activeFile = info.file
         activeCwd = info.cwd
+        // Survive the activity being recreated (Android may drop it in background).
+        bridge.saveActiveSession(info.file, info.cwd)
         activeTitle = info.title
         activeModelName = info.model
         draft = bridge.loadDraft(info.file)

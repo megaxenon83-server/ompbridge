@@ -189,6 +189,18 @@ class BridgeClient(private val context: Context) {
 
     fun loadThemeId(): String = prefs.getString("themeId", "nimay") ?: "nimay"
 
+    /** The session the user had open, so it survives the activity being recreated. */
+    fun loadActiveSession(): String = prefs.getString("activeSessionFile", "") ?: ""
+
+    fun loadActiveCwd(): String = prefs.getString("activeSessionCwd", "") ?: ""
+
+    fun saveActiveSession(file: String, cwd: String) {
+        prefs.edit().putString("activeSessionFile", file).putString("activeSessionCwd", cwd).apply()
+    }
+
+    fun clearActiveSession() {
+        prefs.edit().remove("activeSessionFile").remove("activeSessionCwd").apply()
+    }
     /** Settings → Layout: klassisk, liste, prosjekt eller arbeidsbenk. */
     fun loadDrawerLayout(): String = prefs.getString("drawerLayout", "klassisk") ?: "klassisk"
 
