@@ -378,6 +378,18 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                     ChoiceChip("English", vm.lang == AppLang.EN) { vm.selectLang(AppLang.EN) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text("RESONNERING / REASONING", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip(t("Lav", "Low"), vm.reasoningLevel == "low") { vm.chooseReasoning("low") }
+                    ChoiceChip(t("Normal", "Normal"), vm.reasoningLevel == "normal") { vm.chooseReasoning("normal") }
+                    ChoiceChip(t("Høy", "High"), vm.reasoningLevel == "high") { vm.chooseReasoning("high") }
+                }
+                Text(
+                    t("Standard for Inkling 2 er Normal (1024 tokens).", "Default for Inkling 2 is Normal (1024 tokens)."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))

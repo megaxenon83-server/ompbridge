@@ -1,3 +1,14 @@
+## Bridge 2.17.0 / Desktop 0.11.0 / Android 1.2.0 — løkkevakt, kontekstvakt og resonneringsvalg
+
+- **Løkkevakt (modelluavhengig):** bridge oppdager eksakt gjentakelse av blokk/linje i strømmen,
+  avbryter turen og varsler appen med «Prøv igjen». Verifisert med en gjentakelsesprompt:
+  `loop_guard (blokk x3, canRetry=true)`.
+- **Kontekstvakt:** varsel ved 75 % og 90 % av modellens kontekstvindu, med «Komprimer» som lager
+  et sammendrag (mål, siste arbeid, filer) og starter ny samtale med sammendraget.
+- **Resonneringsvalg:** Lav (512) / Normal (1024) / Høy (2048) i Innstillinger på begge plattformer;
+  valget sendes til strata via `/settings` og verifisert i `strata-…shared-settings.json`.
+- **Orphan-guard** (fra 2.16.7) avbryter hengende forespørsler når ingen tur er aktiv.
+- Ytelse målt på RTX 4080: prefill 1470–1610 tok/s, dekoding 60–69 tok/s, VRAM ~15,4 GB.
 ## Bridge 2.16.7 / Desktop 0.10.4 / Android 1.1.4 — modellen låser seg ikke lenger
 
 - **Rotårsak funnet i loggen:** strata-serveren hadde hengende forespørsler (`in_flight: 2`) som

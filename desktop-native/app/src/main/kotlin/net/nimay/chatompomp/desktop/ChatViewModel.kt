@@ -38,6 +38,8 @@ class ChatViewModel {
     val bridge = BridgeClient(prefs)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    private fun tr(nb: String, en: String): String = if (lang == AppLang.EN) en else nb
+
     // ---------------------------------------------------------------- connection
 
     var pairing by mutableStateOf(bridge.pairing)
@@ -72,6 +74,11 @@ class ChatViewModel {
     var stream by mutableStateOf(StreamState())
         private set
     var busy by mutableStateOf(false)
+    var reasoningLevel by mutableStateOf("normal")
+    var loopGuardText by mutableStateOf("")
+    var loopGuardCanRetry by mutableStateOf(false)
+    var contextNoticeLevel by mutableStateOf("")
+    var contextNoticeText by mutableStateOf("")
         private set
     var error by mutableStateOf("")
         private set
@@ -82,6 +89,7 @@ class ChatViewModel {
     var draft by mutableStateOf("")
         private set
     var contextTokens by mutableStateOf(0)
+    private var reasoningLoaded = false
     var modelSwitchText by mutableStateOf("")
     var modelSwitchPercent by mutableStateOf(-1)
     var modelSwitchUntil by mutableStateOf(Long.MAX_VALUE)
@@ -519,6 +527,7 @@ class ChatViewModel {
             val window = usage.optInt("contextWindow", 0)
             if (window > 0) contextWindow = window
             maybeWarnContext()
+            updateContextNotice()
         }
         state.optJSONObject("model")?.let { model ->
             val provider = model.optString("provider")
@@ -546,7 +555,10 @@ class ChatViewModel {
         }
         when (type) {
             "hello", "state" -> {
-                frame.optString("version").takeIf { it.isNotBlank() }?.let { bridgeVersion = it }
+                frame.optString("version").takeIf { it.isNotBlank() }?.let {
+                    bridgeVersion = it
+                    if (!reasoningLoaded) { reasoningLoaded = true; loadReasoning() }
+                }
                 frame.optJSONObject("state")?.let { applyState(it) }
             }
             "message_start" -> {
@@ -578,6 +590,23 @@ class ChatViewModel {
                     else -> "Klargjør $label …"
                 }
             }
+            "loop_guard" -> {
+                busy = false
+                loopGuardText = frame.optString("message").ifBlank { tr("Modellen begynte å gjenta seg – svaret ble stoppet.", "The model started repeating itself – the answer was stopped.") }
+                loopGuardCanRetry = frame.optBoolean("canRetry")
+            }
+            "context_usage" -> {
+                contextNoticeLevel = frame.optString("level")
+                contextNoticeText = frame.optString("message")
+                val tokens = frame.optInt("tokens", 0)
+                if (tokens > 0) contextTokens = tokens
+            }
+            "context_compacted" -> {
+                contextNoticeLevel = ""
+                contextNoticeText = ""
+                noticeText = frame.optString("message")
+            }
+            "reasoning" -> frame.optString("level").takeIf { it.isNotBlank() }?.let { reasoningLevel = it }
             "turn_stalled" -> {
                 busy = false
                 error = "Forrige svar stoppet – klar for nytt forsøk."
@@ -1412,6 +1441,68 @@ class ChatViewModel {
         if (mode !in CHAT_MODES || mode == chatMode) return
         chatMode = mode
         prefs.put("chatMode", mode)
+    }
+
+    fun chooseReasoning(level: String) {
+        if (level == reasoningLevel) return
+        reasoningLevel = level
+        scope.launch {
+            runCatching { bridge.post("/api/reasoning", org.json.JSONObject().put("level", level)) }
+        }
+    }
+
+    fun loadReasoning() {
+        scope.launch {
+            runCatching {
+                bridge.get("/api/reasoning").optString("level").takeIf { it.isNotBlank() }?.let { reasoningLevel = it }
+            }
+        }
+    }
+
+    fun clearLoopGuard() {
+        loopGuardText = ""
+        loopGuardCanRetry = false
+    }
+
+    fun retryLast() {
+        loopGuardText = ""
+        loopGuardCanRetry = false
+        scope.launch {
+            runCatching {
+                bridge.post("/api/retry", org.json.JSONObject().apply {
+                    put("cwd", activeCwd)
+                    put("file", activeFile)
+                })
+            }.onFailure { error = it.message ?: "Kunne ikke prøve igjen" }
+        }
+    }
+
+    fun compactContext() {
+        contextNoticeLevel = ""
+        contextNoticeText = ""
+        scope.launch {
+            runCatching { bridge.post("/api/context/compact", org.json.JSONObject().put("cwd", activeCwd)) }
+                .onSuccess { noticeText = tr("Konteksten er komprimert. Neste melding starter med et sammendrag.", "Context compacted. The next message starts with a summary.") }
+                .onFailure { error = it.message ?: "Kunne ikke komprimere" }
+        }
+    }
+
+    fun updateContextNotice() {
+        if (contextWindow <= 0 || contextTokens <= 0) { contextNoticeLevel = ""; return }
+        val percent = contextTokens * 100 / contextWindow
+        val level = when {
+            percent >= 90 -> "critical"
+            percent >= 75 -> "warning"
+            else -> ""
+        }
+        if (level.isBlank()) { contextNoticeLevel = ""; contextNoticeText = ""; return }
+        if (contextNoticeLevel == level) return
+        contextNoticeLevel = level
+        contextNoticeText = if (level == "critical") {
+            tr("Konteksten er $percent % full. Komprimer eller start en ny samtale.", "Context is $percent% full. Compact or start a new chat.")
+        } else {
+            tr("Konteksten er $percent % full. Du kan komprimere for å beholde oversikten.", "Context is $percent% full. You can compact to keep the overview.")
+        }
     }
 
     fun chooseChatLight(light: Boolean) {

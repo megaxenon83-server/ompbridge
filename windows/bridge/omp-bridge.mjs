@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.16.7";
+const VERSION = "2.17.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -286,6 +286,7 @@ function readConfig() {
     host: process.env.OMPCHAT_BRIDGE_HOST || cfg.host || "0.0.0.0",
     token: process.env.OMPCHAT_BRIDGE_TOKEN || cfg.token || "",
     approvalMode: cfg.approvalMode || "always-ask",
+    reasoningLevel: cfg.reasoningLevel || "normal",
     approved: Array.isArray(cfg.approved) ? cfg.approved : [],
     allowBash: cfg.allowBash !== false,
     projectRoots: Array.isArray(cfg.projectRoots) && cfg.projectRoots.length
@@ -1508,6 +1509,12 @@ class OmpRuntime {
     this.stderrTail = [];
     this.readyPromise = null;
     this.readyResolve = null;
+    this.lastPrompt = "";
+    this.loopText = "";
+    this.loopGuard = null;
+    this.lastLoopCheckAt = 0;
+    this.contextWarnLevel = null;
+    this.contextDigest = "";
   }
 
   async start() {
@@ -1826,6 +1833,15 @@ class OmpRuntime {
         const field = kind === "thinking" ? "thinking" : "text";
         const previous = this.assistantBlocks[index];
         this.assistantBlocks[index] = { type: kind, [field]: (previous?.[field] || "") + event.delta };
+      }
+      if (type === "message_delta" && typeof event.delta === "string" && event.delta) {
+        this.loopText = ((this.loopText || "") + event.delta).slice(-20000);
+        const now = Date.now();
+        if (now - (this.lastLoopCheckAt || 0) > 2500) {
+          this.lastLoopCheckAt = now;
+          const hit = findRepetition(this.loopText);
+          if (hit) loopAbort(this, hit);
+        }
       }
       const snapshot = this.snapshotDue(type, event)
         ? summariseAssistant(event.partial || { content: this.assistantBlocks })
@@ -2507,7 +2523,126 @@ async function cancelOrphanRequests() {
 function startOrphanGuard() {
   const timer = setInterval(() => { cancelOrphanRequests().catch(() => {}); }, 30000);
   timer.unref?.();
+  const contextTimer = setInterval(() => {
+    for (const runtime of runtimes.values()) checkContextWarnings(runtime);
+  }, 15000);
+  contextTimer.unref?.();
 }
+const REASONING_BUDGETS = { low: 512, normal: 1024, high: 2048 };
+const REASONING_EFFORT = { low: "low", normal: "medium", high: "high" };
+
+/** A model that repeats the same block or line forever is looping, not writing code. */
+function findRepetition(text) {
+  if (typeof text !== "string" || text.length < 900) return null;
+  const tail = text.slice(-9000);
+  const lines = tail.split("\n").map((line) => line.trim()).filter((line) => line.length > 24);
+  if (lines.length >= 9) {
+    const counts = new Map();
+    for (const line of lines) counts.set(line, (counts.get(line) || 0) + 1);
+    for (const [line, count] of counts) {
+      if (count >= 6) return { kind: "linje", count, sample: line.slice(0, 120) };
+    }
+  }
+  // Exact periodic repetition: the last 3 x p characters are identical.
+  const maxPeriod = Math.min(1800, Math.floor(tail.length / 3));
+  for (let period = 120; period <= maxPeriod; period += 1) {
+    const a = tail.slice(-period);
+    const b = tail.slice(-2 * period, -period);
+    if (a !== b) continue;
+    const c = tail.slice(-3 * period, -2 * period);
+    if (b === c) return { kind: "blokk", count: 3, sample: a.slice(0, 120) };
+  }
+  return null;
+}
+
+function loopAbort(runtime, hit) {
+  if (runtime.loopGuard && Date.now() - runtime.loopGuard.at < 15000) return;
+  runtime.loopGuard = { at: Date.now(), kind: hit.kind, count: hit.count };
+  log("warn", `Løkke oppdaget (${hit.kind} x${hit.count}) i ${runtime.cwd} – avbryter svaret.`);
+  runtime.working = false;
+  runtime.stopModelMetrics();
+  releaseRuntimeGpu(runtime);
+  try { runtime.rpc("abort", {}, 15000); } catch {}
+  finishTurn(runtime);
+  runtime.broadcast({
+    type: "loop_guard",
+    cwd: runtime.cwd,
+    sessionFile: runtime.sessionFile,
+    kind: hit.kind,
+    count: hit.count,
+    sample: hit.sample,
+    canRetry: !!runtime.lastPrompt,
+    prompt: runtime.lastPrompt,
+    message: "Modellen begynte å gjenta seg, så svaret ble stoppet. Prøv igjen – gjerne med en kortere beskjed.",
+  });
+}
+
+function checkContextWarnings(runtime) {
+  const usage = runtime?.state?.contextUsage;
+  if (!usage || !usage.contextWindow || !usage.tokens) return;
+  const percent = Math.round((usage.tokens / usage.contextWindow) * 100);
+  const level = percent >= 90 ? "critical" : percent >= 75 ? "warning" : null;
+  if (!level) { runtime.contextWarnLevel = null; return; }
+  if (runtime.contextWarnLevel === level) return;
+  runtime.contextWarnLevel = level;
+  runtime.broadcast({
+    type: "context_usage",
+    cwd: runtime.cwd,
+    level,
+    tokens: usage.tokens,
+    window: usage.contextWindow,
+    percent,
+    canCompact: true,
+    message: level === "critical"
+      ? `Konteksten er ${percent}% full (${usage.tokens} av ${usage.contextWindow} tokens). Komprimer eller start en ny samtale.`
+      : `Konteksten er ${percent}% full. Du kan komprimere for å beholde oversikten.`,
+  });
+}
+
+async function applyReasoningLevel(level) {
+  const resident = localModels.readResident();
+  const managed = resident ? localModels.managedForModel(resident) : null;
+  if (!managed || !managed.port) return false;
+  try {
+    const response = await fetch(`http://127.0.0.1:${managed.port}/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ defaults: { reasoning_budget_tokens: REASONING_BUDGETS[level], reasoning_effort: REASONING_EFFORT[level] } }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok;
+  } catch (error) {
+    log("warn", `Kunne ikke sette resonneringsbudsjett: ${error.message}`);
+    return false;
+  }
+}
+
+function scheduleContextDigest(runtime) {
+  setImmediate(async () => {
+    try {
+      await runtime.rpc("new_session", {}, 60000);
+      log("info", "Kontekst komprimert: ny samtale med sammendrag klart for neste melding.");
+    } catch (error) {
+      log("warn", `Kunne ikke starte ny samtale etter komprimering: ${error.message}`);
+    }
+  });
+}
+
+function compactDigest(entries) {
+  const users = entries.filter((e) => e.role === "user" && (e.text || "").trim()).slice(-30);
+  const assistants = entries.filter((e) => e.role === "assistant" && (e.text || "").trim()).slice(-20);
+  const files = new Set();
+  for (const entry of entries) {
+    const matches = String(entry.text || "").match(/[A-Za-z]:\\[^\s"']+|\/[\w./-]{6,}/g) || [];
+    for (const match of matches.slice(0, 4)) files.add(match.replace(/[.,;:]+$/, ""));
+  }
+  const lines = ["Kontekst fra tidligere samtale (komprimert):"];
+  if (users.length) lines.push("Mal og beskjeder:", ...users.map((e) => "• " + String(e.text).replace(/\s+/g, " ").slice(0, 200)));
+  if (assistants.length) lines.push("Siste arbeid:", ...assistants.slice(-10).map((e) => "• " + String(e.text).replace(/\s+/g, " ").slice(0, 160)));
+  if (files.size) lines.push("Filer nevnt: " + [...files].slice(0, 25).join(", "));
+  return lines.join("\n").slice(-6000);
+}
+
 function startTurnWatchdog() {
   const timer = setInterval(() => {
     for (const [, runtime] of runtimes) {
@@ -5640,7 +5775,13 @@ async function handle(req, res) {
           if (!inProgress && typeof body.clientMessageId === "string" && /^[a-f0-9-]{36}$/i.test(body.clientMessageId)) {
             runtime.clientMessageId = body.clientMessageId;
           }
-          ack = await runtime.rpc("prompt", { message: body.text, ...(images.length ? { images } : {}), ...(body.streamingBehavior ? { streamingBehavior: body.streamingBehavior } : {}) }, 60000);
+          const outbound = (runtime.contextDigest ? runtime.contextDigest + "\n\n" : "") + body.text;
+          runtime.contextDigest = "";
+          runtime.lastPrompt = String(body.text || "");
+          runtime.loopText = "";
+          runtime.loopGuard = null;
+          runtime.lastLoopCheckAt = 0;
+          ack = await runtime.rpc("prompt", { message: outbound, ...(images.length ? { images } : {}), ...(body.streamingBehavior ? { streamingBehavior: body.streamingBehavior } : {}) }, 60000);
           log("info", `Melding sendt til OMP etter ${Date.now() - started} ms (agentInvoked=${ack?.agentInvoked !== false})`);
           if (ack?.agentInvoked === false && !inProgress) {
             runtime.working = false;
@@ -5679,6 +5820,58 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 500, { error: String(error?.message || error) });
         }
+      }
+
+      case "POST /api/retry": {
+        const body = await readBody(req);
+        const runtime = runtimes.get(runtimeKey(body.cwd || ""));
+        if (!runtime) return json(res, 409, { error: "Ingen aktiv samtale å prøve på nytt." });
+        const prompt = String(body.prompt || runtime.lastPrompt || "").trim();
+        if (!prompt) return json(res, 400, { error: "Fant ikke forrige melding." });
+        if (runtime.working) return json(res, 409, { error: "Vent til svaret er ferdig." });
+        runtime.working = true;
+        runtime.loopGuard = null;
+        runtime.loopText = "";
+        runtime.lastLoopCheckAt = 0;
+        runtime.promptTiming = { started: Date.now(), prepared: Date.now() };
+        try {
+          await runtime.rpc("prompt", { message: prompt + "\n\n(Prøv igjen: ikke gjenta samme tekst eller resonnement; gå videre til løsningen.)" }, 60000);
+          return json(res, 200, { ok: true });
+        } catch (error) {
+          runtime.working = false;
+          releaseRuntimeGpu(runtime);
+          return json(res, 500, { error: error.message });
+        }
+      }
+
+      case "POST /api/context/compact": {
+        const body = await readBody(req);
+        const runtime = runtimes.get(runtimeKey(body.cwd || ""));
+        if (!runtime) return json(res, 409, { error: "Ingen aktiv samtale i denne mappen." });
+        const entries = runtime.sessionFile ? toAppMessages(entriesFor(runtime.sessionFile)) : [];
+        const digest = compactDigest(entries);
+        runtime.contextDigest = digest;
+        scheduleContextDigest(runtime);
+        return json(res, 200, { ok: true, digest, messages: entries.length });
+      }
+
+      case "GET /api/reasoning": {
+        return json(res, 200, { level: CONFIG.reasoningLevel || "normal", budgets: REASONING_BUDGETS });
+      }
+
+      case "POST /api/reasoning": {
+        const body = await readBody(req);
+        const level = String(body.level || "").toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(REASONING_BUDGETS, level)) {
+          return json(res, 400, { error: "level må være low, normal eller high" });
+        }
+        CONFIG.reasoningLevel = level;
+        try { writeConfig(); } catch {}
+        const applied = await applyReasoningLevel(level);
+        for (const runtime of runtimes.values()) {
+          runtime.broadcast({ type: "reasoning", cwd: runtime.cwd, level, applied, budgets: REASONING_BUDGETS });
+        }
+        return json(res, 200, { ok: true, level, applied, budgets: REASONING_BUDGETS });
       }
 
       case "POST /api/abort": {

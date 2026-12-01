@@ -117,6 +117,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var lang by mutableStateOf(AppLang.NB)
         private set
     var contextTokens by mutableStateOf(0)
+    var contextNoticeLevel by mutableStateOf("")
+    var contextNoticeText by mutableStateOf("")
+    var reasoningLevel by mutableStateOf("normal")
+    var loopGuardText by mutableStateOf("")
+    var loopGuardCanRetry by mutableStateOf(false)
         private set
     var contextWindow by mutableStateOf(0)
         private set
@@ -626,7 +631,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         when (type) {
             "hello", "state" -> {
-                frame.optString("version").takeIf { it.isNotBlank() }?.let { bridgeVersion = it }
+                frame.optString("version").takeIf { it.isNotBlank() }?.let {
+                    bridgeVersion = it
+                    if (!reasoningLoaded) { reasoningLoaded = true; loadReasoning() }
+                }
                 val state = frame.optJSONObject("state") ?: return
                 val compactingNow = state.optBoolean("isCompacting")
                 compacting = compactingNow
@@ -642,6 +650,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val window = usage.optInt("contextWindow", 0)
                     if (window > 0) contextWindow = window
                     maybeWarnContext()
+                    updateContextNotice()
                 }
                 val model = state.optJSONObject("model")
                 val provider = model?.optString("provider").orEmpty()
@@ -650,6 +659,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     model?.optString("name")?.takeIf { it.isNotBlank() }?.let { activeModelName = it }
                     syncThinking(provider, modelId)
                 }            }
+            "loop_guard" -> {
+                busy = false
+                stream = StreamState()
+                loopGuardText = frame.optString("message").ifBlank {
+                    tr("Modellen begynte å gjenta seg – svaret ble stoppet.", "The model started repeating itself – the answer was stopped.")
+                }
+                loopGuardCanRetry = frame.optBoolean("canRetry")
+            }
+            "context_usage" -> {
+                contextNoticeLevel = frame.optString("level")
+                contextNoticeText = frame.optString("message")
+                val tokens = frame.optInt("tokens", 0)
+                if (tokens > 0) contextTokens = tokens
+            }
+            "context_compacted" -> {
+                contextNoticeLevel = ""
+                contextNoticeText = ""
+                noticeText = frame.optString("message")
+            }
+            "reasoning" -> frame.optString("level").takeIf { it.isNotBlank() }?.let { reasoningLevel = it }
             "turn_stalled" -> {
                 busy = false
                 stream = StreamState()
@@ -1733,6 +1762,68 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         bridge.saveChatMode(mode)
     }
 
+    fun chooseReasoning(level: String) {
+        if (level == reasoningLevel) return
+        reasoningLevel = level
+        viewModelScope.launch {
+            runCatching { bridge.post("/api/reasoning", JSONObject().put("level", level)) }
+        }
+    }
+
+    fun loadReasoning() {
+        viewModelScope.launch {
+            runCatching {
+                bridge.get("/api/reasoning").optString("level").takeIf { it.isNotBlank() }?.let { reasoningLevel = it }
+            }
+        }
+    }
+
+    fun clearLoopGuard() {
+        loopGuardText = ""
+        loopGuardCanRetry = false
+    }
+
+    fun retryLast() {
+        loopGuardText = ""
+        loopGuardCanRetry = false
+        viewModelScope.launch {
+            runCatching {
+                bridge.post("/api/retry", JSONObject().apply {
+                    put("cwd", activeCwd)
+                    put("file", activeFile)
+                })
+            }.onFailure { error = it.message ?: "Kunne ikke prøve igjen" }
+        }
+    }
+
+    fun compactContext() {
+        contextNoticeLevel = ""
+        contextNoticeText = ""
+        viewModelScope.launch {
+            runCatching { bridge.post("/api/context/compact", JSONObject().put("cwd", activeCwd)) }
+                .onSuccess { noticeText = tr("Konteksten er komprimert. Neste melding starter med et sammendrag.", "Context compacted. The next message starts with a summary.") }
+                .onFailure { error = it.message ?: "Kunne ikke komprimere" }
+        }
+    }
+
+    private fun updateContextNotice() {
+        if (contextWindow <= 0 || contextTokens <= 0) { contextNoticeLevel = ""; return }
+        val percent = contextTokens * 100 / contextWindow
+        val level = when {
+            percent >= 90 -> "critical"
+            percent >= 75 -> "warning"
+            else -> ""
+        }
+        if (level.isBlank()) { contextNoticeLevel = ""; contextNoticeText = ""; return }
+        if (contextNoticeLevel == level) return
+        contextNoticeLevel = level
+        contextNoticeText = if (level == "critical") {
+            tr("Konteksten er $percent % full. Komprimer eller start en ny samtale.", "Context is $percent% full. Compact or start a new chat.")
+        } else {
+            tr("Konteksten er $percent % full. Du kan komprimere for å beholde oversikten.", "Context is $percent% full. You can compact to keep the overview.")
+        }
+    }
+
     fun chooseChatLight(light: Boolean) {
         if (light == chatLight) return
         chatLight = light
@@ -2231,6 +2322,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     private var lastContextWarn = 0
+    private var reasoningLoaded = false
 
     val assistantContextPercent: Int
         get() = if (contextWindow > 0) (contextTokens * 100 / contextWindow) else 0

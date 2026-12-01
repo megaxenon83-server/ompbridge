@@ -682,6 +682,32 @@ private fun ChatList(vm: AppViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (vm.loopGuardText.isNotBlank()) {
+            item {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.12f)).padding(12.dp),
+                ) {
+                    Text(vm.loopGuardText, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (vm.loopGuardCanRetry) TextButton(onClick = { vm.retryLast() }) { Text(t("Prøv igjen", "Retry")) }
+                        TextButton(onClick = { vm.clearLoopGuard() }) { Text(t("Lukk", "Dismiss")) }
+                    }
+                }
+            }
+        }
+        if (vm.contextNoticeLevel.isNotBlank()) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(vm.contextNoticeText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { vm.compactContext() }) { Text(t("Komprimer", "Compact")) }
+                }
+            }
+        }
         vm.updateTag?.let { tag ->
             item {
                 Surface(
@@ -2385,6 +2411,18 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
                     ChoiceChip(option.second, vm.chatMode == option.first) { vm.chooseChatMode(option.first) }
                 }
             }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("RESONNERING", "REASONING"))
+            Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChoiceChip(t("Lav", "Low"), vm.reasoningLevel == "low") { vm.chooseReasoning("low") }
+                ChoiceChip(t("Normal", "Normal"), vm.reasoningLevel == "normal") { vm.chooseReasoning("normal") }
+                ChoiceChip(t("Høy", "High"), vm.reasoningLevel == "high") { vm.chooseReasoning("high") }
+            }
+            Text(
+                t("Standard for Inkling 2 er Normal (1024 tokens).", "Default for Inkling 2 is Normal (1024 tokens)."),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Label(t("UTVIDELSER", "EXTENSIONS"))
             Row(

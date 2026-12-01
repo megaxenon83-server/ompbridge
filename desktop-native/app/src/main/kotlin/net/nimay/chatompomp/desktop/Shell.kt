@@ -1255,6 +1255,41 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     Text(vm.assistantStep, color = theme.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (vm.loopGuardText.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(Color(0x22E5534B))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(vm.loopGuardText, color = Color(0xFFE5534B), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (vm.loopGuardCanRetry) {
+                        Text(
+                            t("Prøv igjen", "Retry"),
+                            color = Color(0xFFE5534B), fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { vm.retryLast() }.padding(horizontal = 8.dp),
+                        )
+                    }
+                    IconButton(onClick = { vm.clearLoopGuard() }, modifier = Modifier.size(22.dp)) {
+                        Icon(Icons.Filled.Close, contentDescription = null, tint = Color(0xFFE5534B), modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+            if (vm.contextNoticeLevel.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(theme.raised)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(vm.contextNoticeText, color = theme.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        t("Komprimer", "Compact"),
+                        color = theme.brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { vm.compactContext() }.padding(horizontal = 8.dp),
+                    )
+                }
+            }
             if (vm.error.isNotBlank()) {
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp)
