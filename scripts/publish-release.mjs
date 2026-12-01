@@ -37,8 +37,13 @@ function token() {
   for (const key of ["GH_TOKEN", "GITHUB_TOKEN", "GH_PAT"]) {
     if (process.env[key]) return process.env[key].trim();
   }
+  // Fail fast instead of opening a credential prompt: GIT_ASKPASS=echo answers
+  // immediately with nothing, and the terminal prompt is disabled.
   const result = spawnSync("git", ["credential", "fill"], {
-    input: "protocol=https\nhost=github.com\n\n", encoding: "utf8",
+    input: "protocol=https\nhost=github.com\n\n",
+    encoding: "utf8",
+    timeout: 20000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", GIT_ASKPASS: "echo" },
   });
   const line = (result.stdout || "").split(/\r?\n/).find((entry) => entry.startsWith("password="));
   return line ? line.slice("password=".length).trim() : "";
@@ -150,7 +155,10 @@ if (!assets.length) {
   process.exit(2);
 }
 for (const file of assets) {
-  if (fs.statSync(file).size < 1024) console.warn(`Advarsel: ${path.basename(file)} er bare ${fs.statSync(file).size} byte`);
+  const size = fs.statSync(file).size;
+  if (size < 1024 && !/^sha256sums/i.test(path.basename(file))) {
+    console.warn(`Advarsel: ${path.basename(file)} er bare ${size} byte`);
+  }
 }
 
 console.log(`Repo: ${OWNER}/${REPO}`);
