@@ -134,7 +134,7 @@ function tokenTurn() {
 
 function handlePrompt(frame) {
   const message = String(frame.message || "");
-  const tag = (message.match(/\[(fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo|prefill)\]/) || [])[1] || "fast";
+        const tag = (message.match(/\[(tool-loop|tool-many|fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo|prefill)\]/) || [])[1] || "fast";
   trace(`prompt ${tag}`);
   stopGeneration();
   aborted = false;
@@ -193,6 +193,45 @@ function handlePrompt(frame) {
           assistantMessageEvent: { type: "text_delta", delta: line, contentIndex: 0 },
         }));
       }
+      break;
+    }
+    case "tool-loop": {
+      // Same tool AND same arguments four times: this is a real loop.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      emit({ type: "message_start", messageId: "tl", message: { role: "assistant", content: [] } });
+      for (let i = 0; i < 5; i += 1) {
+        later(120 * i + 60, () => {
+          const id = "tl-" + i;
+          emit({ type: "tool_execution_start", toolCallId: id, toolName: "glob", args: { path: ".", pattern: "**/*.gd" } });
+          emit({ type: "tool_execution_end", toolCallId: id, toolName: "glob", isError: false, result: { content: "x" } });
+        });
+      }
+      break;
+    }
+    case "tool-many": {
+      // Same tool, different arguments: normal project reading, never a loop.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      emit({ type: "message_start", messageId: "tm", message: { role: "assistant", content: [] } });
+      const paths = ["scripts", "assets", "scenes", "project.godot", "README.md", "main.gd"];
+      paths.forEach((path, i) => {
+        later(120 * i + 60, () => {
+          const id = "tm-" + i;
+          emit({ type: "tool_execution_start", toolCallId: id, toolName: "glob", args: { path } });
+          emit({ type: "tool_execution_end", toolCallId: id, toolName: "glob", isError: false, result: { content: path } });
+        });
+      });
+      later(120 * paths.length + 200, () => {
+        emit({ type: "message_update", messageId: "tm",
+          assistantMessageEvent: { type: "text_delta", delta: "Ferdig lest.", contentIndex: 0 } });
+        emit({ type: "message_end", messageId: "tm",
+          message: { role: "assistant", content: [{ type: "text", text: "Ferdig lest." }], stopReason: "end" } });
+        emit({ type: "agent_end", isTerminal: true });
+        emit({ type: "session_settled" });
+      });
       break;
     }
     case "error":

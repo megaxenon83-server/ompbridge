@@ -223,6 +223,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         checkUpdate()
     }
     var activeModelName by mutableStateOf("")
+    /** "provider/id" the session itself was last using, restored when models arrive. */
+    private var pendingSessionModel by mutableStateOf("")
         private set
     var modelMetrics by mutableStateOf<JSONObject?>(null)
         private set
@@ -561,6 +563,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Each chat keeps the model it was using. The PC can only hold one model at a
+     * time, so this is the single place that reconciles the two: when the chat's
+     * saved model differs from what the PC is running, switch — unless a turn is
+     * running, in which case it waits for the next open.
+     */
+    private fun restoreSessionModel() {
+        val wanted = pendingSessionModel
+        if (wanted.isBlank() || busy) return
+        val provider = wanted.substringBefore("/")
+        val id = wanted.substringAfter("/", wanted)
+        if (provider.isBlank() || id.isBlank()) return
+        if (provider == activeProvider && id == activeModelId) { pendingSessionModel = ""; return }
+        val known = models.firstOrNull { it.optString("id") == id && it.optString("provider") == provider }
+        pendingSessionModel = ""
+        if (known == null) {
+            // The model is gone from the PC: keep working and say so instead of failing.
+            noticeText = tr(
+                "Samtalen brukte $id, men den finnes ikke lenger på PC-en.",
+                "This chat used $id, but that model is no longer on the PC.",
+            )
+            return
+        }
+        chooseModel(provider, id, known.optString("name").ifBlank { id }, known.optInt("contextWindow"))
+    }
+
     fun loadModels() {
         if (pairing == null) return
         val cwd = activeCwd.ifBlank { sessions.firstOrNull()?.cwd.orEmpty() }
@@ -575,6 +603,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val array = data.optJSONArray("models")
                 models = if (array == null) emptyList() else (0 until array.length()).mapNotNull { array.optJSONObject(it) }
                 if (activeProvider.isNotBlank() && activeModelId.isNotBlank()) syncThinking(activeProvider, activeModelId)
+                restoreSessionModel()
             }.onFailure { error = it.message ?: "Kunne ikke hente modeller." }
         }
     }
@@ -767,6 +796,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 val data = bridge.get("/api/session/messages", mapOf("file" to info.file))
                 data.optJSONObject("chatProfile")?.let { profile -> applyChatProfile(profile) }
+                data.optJSONObject("model")?.let { saved ->
+                    val provider = saved.optString("provider")
+                    val id = saved.optString("id")
+                    if (provider.isNotBlank() && id.isNotBlank()) pendingSessionModel = "$provider/$id"
+                }
                 val array = data.optJSONArray("messages")
                 messages = if (array == null) emptyList() else (0 until array.length()).mapNotNull { index ->
                     val item = array.optJSONObject(index) ?: return@mapNotNull null

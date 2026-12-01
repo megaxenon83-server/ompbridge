@@ -169,6 +169,13 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
   installert som 1.5.1/73 på emulatoren og 0.16.1 på PC-en; en kontrollert reproduksjon lot seg ikke
   lage uten å skrive i brukerens samtaler).
 
+## Løkkevakt, OMP-nøkler og modell per samtale (2.19.3 / 0.16.2 / 1.5.4)
+
+- **Løkkevakten:** nøkkelen bygges nå av `frame.args` (OMP sender argumentene der, ikke i `input`/`arguments`), hvert kall telles én gang via `toolCallId`, og `loop-guard.cjs` har `stableStringify`/`toolLoopKey`. Fake-OMP har scenariene `[tool-loop]` (fire like kall skal stoppes) og `[tool-many]` (seks kall med ulike argumenter skal *ikke* stoppes). Turn-suiten: **89/89**.
+- **OMP-nøkler:** `ompAuthKeys()` leser `~/.omp/agent/agent.db` read-only via `node:sqlite`, med `OMP_AUTH_DB` som overstyring for tester. `providerHasKey()` og `providerKeySource()` gir `usable`/`requiresKey`/`keySource` i `/api/models`, og `GET /api/omp/keys` viser opphav uten å lekke nøkkelen. Live: `deepseek` → `source: omp`, `usable: true`. API-suiten: **58/58**.
+- **Modell per samtale:** `/api/session/messages` rapporterer samtalens lagrede modell (`model`), appene sammenligner med kjørende modell og bytter ved åpning (`restoreSessionModel()` i begge klienter, aldri mens `busy`). Verifisert på emulator: `voff`-samtalen hentet tilbake `llama.cpp/inkling-2-mini-polystrata` mens PC-en kjørte `deepseek/deepseek-flash`, og kontekstmåleren viste 262K (Inklings vindu) i stedet for 1M.
+- **Gjenstår:** Desktop er bygget/installert (0.16.2) men ikke klikket gjennom; «OMP jobber fortsatt»-dialogen viser en generisk tekst også når det er et modellbytte som pågår.
+
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |

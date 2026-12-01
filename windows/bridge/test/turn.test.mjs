@@ -352,6 +352,34 @@ async function testErrorFrame() {
   check("neste melding godtas", next.response.status === 200);
 }
 
+/**
+ * A tool loop must still be stopped, but only when it is a real repetition.
+ * Regression: the guard read `input`/`arguments` while OMP sends `args`, so
+ * every call of the same tool looked identical and a normal project read
+ * (glob, glob, read, grep) was killed after four calls.
+ */
+async function testToolLoopGuard() {
+  section("9b. Verktøyløkke: ekte gjentakelse stoppes, vanlig lesing slipper gjennom");
+  // Real loop: the same call with the same arguments four times.
+  const from = events.length;
+  const response = await prompt("[tool-loop] Les prosjektet");
+  check("prompt 200", response.status === 200, JSON.stringify(response.body));
+  const guard = await waitFor((event) => event.type === "loop_guard", 15000, from);
+  check("ekte verktøyløkke stoppes", !!guard);
+  check("løkkevakten navngir verktøyet", (guard?.toolName || "") === "glob", guard?.toolName);
+  check("argumentene er med i varselet", String(guard?.args || "").includes("**/*.gd"), guard?.args);
+  const settled = await waitSettleToken(await turnTokenOf(response), 8000);
+  check("turen avsluttes som loop_guard", settled?.reason === "loop_guard", settled?.reason);
+
+  // Same tool six times with different arguments: normal project reading.
+  const manyFrom = events.length;
+  const many = await promptAndSettle("[tool-many] Les prosjektet grundig", 25000);
+  check("vanlig lesing fullfører", many.response.status === 200 && !!many.settled, JSON.stringify(many.response.body));
+  check("ingen falsk løkke", many.settled?.reason !== "loop_guard", many.settled?.reason);
+  const falseGuard = await waitFor((event) => event.type === "loop_guard", 1200, manyFrom);
+  check("ingen løkkevarsel ved ulike argumenter", !falseGuard);
+}
+
 async function testHangDetection() {
   section("8. Heng: aktivitetsbasert gjenoppretting");
   const from = events.length;
@@ -522,6 +550,7 @@ async function main() {
     await testStragglersAfterSettle();
     await testErrorFrame();
     await testLoopGuard();
+  await testToolLoopGuard();
     await testHangDetection();
     await testRetry();
     await testAbortEcho();

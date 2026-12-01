@@ -21,6 +21,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { createRequire } from "node:module";
 import { spawn, exec, execFile, execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -35,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.19.2";
+const VERSION = "2.19.3";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -2493,13 +2494,6 @@ class OmpRuntime {
         const previous = this.assistantBlocks[index];
         this.assistantBlocks[index] = { type: kind, [field]: (previous?.[field] || "") + event.delta };
       }
-      if (type === "tool_call_start") {
-        const call = event.toolCall || {};
-        const key = String(call.name || call.toolName || "?") + ":" + JSON.stringify(call.input || call.arguments || {});
-        this.toolCalls = (this.toolCalls || []).concat(key).slice(-6);
-        const toolHit = toolLoopHit(this.toolCalls);
-        if (toolHit) loopAbort(this, toolHit);
-      }
       if (type === "message_delta" && typeof event.delta === "string" && event.delta) {
         this.loopText = ((this.loopText || "") + event.delta).slice(-20000);
         const now = Date.now();
@@ -2586,6 +2580,19 @@ class OmpRuntime {
       if (frame.type === "tool_execution_start" && this.turn) {
         this.turn.toolCalls += 1;
         this.turn.toolName = String(frame.toolName || "");
+        // Count each call once: OMP can emit several events for one call, and a
+        // duplicate event must not look like the model repeating itself.
+        const callId = String(frame.toolCallId || "");
+        this.seenToolIds ||= new Set();
+        if (!callId || !this.seenToolIds.has(callId)) {
+          if (callId) this.seenToolIds.add(callId);
+          this.toolCalls = (this.toolCalls || []).concat(toolLoopKey(frame.toolName, frame.args)).slice(-6);
+          const toolHit = toolLoopHit(this.toolCalls);
+          if (toolHit) {
+            noteLoopAbortDetail(this, frame);
+            loopAbort(this, toolHit);
+          }
+        }
       }
       if (frame.type === "tool_execution_end" && this.turn) this.turn.toolName = "";
       noteTurnActivity(this,
@@ -2931,12 +2938,75 @@ function displayModelError(error) {
 /** Providers that run on this machine and never need an API key. */
 const LOCAL_MODEL_PROVIDERS = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio", "lm-studio", "local"]);
 
+// -------------------------------------------------------------------------
+// OMP provider keys
+// -------------------------------------------------------------------------
+// OMP stores provider keys in its own SQLite database (`auth_credentials`,
+// a JSON blob `{ key, source }`). The bridge must read them so a key the user
+// already added in OMP also works through the apps instead of being reported
+// as missing. Read-only, cached by mtime, and the key never leaves this file
+// through the API — only whether it exists.
+const OMP_AUTH_DB = process.env.OMP_AUTH_DB || path.join(os.homedir(), ".omp", "agent", "agent.db");
+let ompAuthCache = { at: 0, mtimeMs: -1, keys: new Map() };
+
+function ompAuthKeys() {
+  try {
+    if (!fs.existsSync(OMP_AUTH_DB)) return new Map();
+    const stat = fs.statSync(OMP_AUTH_DB);
+    if (ompAuthCache.mtimeMs === stat.mtimeMs && Date.now() - ompAuthCache.at < 30000) return ompAuthCache.keys;
+    // node:sqlite exists from Node 22.5; on older runtimes this silently
+    // degrades to 'keys only from the bridge config'.
+    const { DatabaseSync } = requireSqlite();
+    if (!DatabaseSync) return new Map();
+    const db = new DatabaseSync(OMP_AUTH_DB, { readOnly: true });
+    const rows = db.prepare("SELECT provider, data FROM auth_credentials").all();
+    db.close();
+    const keys = new Map();
+    for (const row of rows) {
+      const provider = String(row.provider || "").toLowerCase();
+      if (!provider) continue;
+      let parsed = null;
+      try { parsed = JSON.parse(String(row.data || "")); } catch { parsed = null; }
+      const key = String(parsed?.key || parsed?.apiKey || "").trim();
+      if (key) keys.set(provider, key);
+    }
+    ompAuthCache = { at: Date.now(), mtimeMs: stat.mtimeMs, keys };
+    return keys;
+  } catch (error) {
+    log("debug", `OMP-nøkler kunne ikke leses: ${error?.message || error}`);
+    return new Map();
+  }
+}
+
+const nodeRequire = createRequire(import.meta.url);
+
+function requireSqlite() {
+  try {
+    return nodeRequire("node:sqlite");
+  } catch {
+    return {};
+  }
+}
+
+/** True when a provider can authenticate: local, bridge config or OMP's store. */
+
 function providerHasKey(provider) {
   const name = String(provider || "").toLowerCase();
   if (!name) return false;
   if (LOCAL_MODEL_PROVIDERS.has(name)) return true;
   const saved = (CONFIG.providers || {})[name] || {};
-  return !!(saved.apiKey || saved.key);
+  if (saved.apiKey || saved.key) return true;
+  return ompAuthKeys().has(name);
+}
+
+/** Which store the key comes from; shown to the user, never the key itself. */
+function providerKeySource(provider) {
+  const name = String(provider || "").toLowerCase();
+  if (LOCAL_MODEL_PROVIDERS.has(name)) return "local";
+  const saved = (CONFIG.providers || {})[name] || {};
+  if (saved.apiKey || saved.key) return "bridge";
+  if (ompAuthKeys().has(name)) return "omp";
+  return "";
 }
 
 function publicModel(model) {
@@ -2959,6 +3029,7 @@ function publicModel(model) {
     thinking: model.thinking || null,
     usable: usable,
     requiresKey: !usable,
+    keySource: providerKeySource(provider),
     local: LOCAL_MODEL_PROVIDERS.has(String(provider || "").toLowerCase()),
   };
 }
@@ -3331,7 +3402,7 @@ const REASONING_BUDGETS = { low: 512, normal: 1024, high: 2048 };
 const REASONING_EFFORT = { low: "low", normal: "medium", high: "high" };
 
 /** A model that repeats the same block or line forever is looping, not writing code. */
-const { findRepetition, findNearDuplicate: nearDuplicateWindow, toolLoopHit } = loopGuard;
+const { findRepetition, findNearDuplicate: nearDuplicateWindow, toolLoopHit, toolLoopKey } = loopGuard;
 
 function findNearDuplicate(runtime, text) {
   const words = loopGuard.normalizeWords(text);
@@ -3350,9 +3421,21 @@ function findNearDuplicate(runtime, text) {
   return null;
 }
 
+/** Remembers *which* call repeated, so the log and the banner can say it. */
+function noteLoopAbortDetail(runtime, frame) {
+  runtime.loopSampleTool = String(frame?.toolName || "");
+  try {
+    runtime.loopSampleArgs = JSON.stringify(frame?.args ?? {}).slice(0, 160);
+  } catch {
+    runtime.loopSampleArgs = "";
+  }
+}
 function loopAbort(runtime, hit) {
   if (runtime.loopGuard && Date.now() - runtime.loopGuard.at < 15000) return;
   runtime.loopGuard = { at: Date.now(), kind: hit.kind, count: hit.count };
+  if (runtime.loopSampleTool) {
+    log("warn", `Gjentatt verktøy: ${runtime.loopSampleTool} ${runtime.loopSampleArgs || ""}`.trim());
+  }
   log("warn", `Løkke oppdaget (${hit.kind} x${hit.count}) i ${runtime.cwd} – avbryter svaret.`);
   settleTurn(runtime, "loop_guard", { changes: "cancel", ok: false });
   try { runtime.rpc("abort", {}, 15000); } catch {}
@@ -3363,12 +3446,16 @@ function loopAbort(runtime, hit) {
     kind: hit.kind,
     count: hit.count,
     sample: hit.sample,
+    toolName: runtime.loopSampleTool || "",
+    args: runtime.loopSampleArgs || "",
     canRetry: !!runtime.lastPrompt,
     prompt: runtime.lastPrompt,
     message: hit.kind === "verktøy"
       ? "Modellen gjentok samme verktøykall uten å komme videre, så kjøringen ble stoppet. Prøv igjen med en tydeligere beskjed."
       : "Modellen begynte å gjenta seg, så svaret ble stoppet. Prøv igjen – gjerne med en kortere beskjed.",
   });
+  runtime.loopSampleTool = "";
+  runtime.loopSampleArgs = "";
 }
 
 function checkContextWarnings(runtime) {
@@ -6340,6 +6427,18 @@ async function handle(req, res) {
         return json(res, 200, { ok: true, job, installDir: job.installDir, target: ompBuildTarget() });
       }
 
+      case "GET /api/omp/keys": {
+        // Presence and origin only: the apps must never receive a provider key.
+        const fromOmp = ompAuthKeys();
+        const names = new Set([...fromOmp.keys(), ...Object.keys(CONFIG.providers || {})]);
+        const providers = [...names].sort().map((provider) => ({
+          provider,
+          source: providerKeySource(provider),
+          hasKey: providerHasKey(provider),
+        }));
+        return json(res, 200, { ok: true, providers, ompDatabase: OMP_AUTH_DB });
+      }
+
       case "GET /api/omp/providers": {
         try {
           return json(res, 200, { ok: true, providers: listOmpProviders(), files: { models: MODELS_YML, config: CONFIG_YML } });
@@ -7194,11 +7293,8 @@ async function handle(req, res) {
           const localProviders = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio"]);
           const runtimeModel = runtime.state?.model || {};
           const runtimeProvider = String(runtimeModel.provider || "").toLowerCase();
-          if (runtimeProvider && !localProviders.has(runtimeProvider)) {
-            const saved = (CONFIG.providers || {})[runtimeProvider] || {};
-            if (!saved.apiKey && !saved.key) {
-              return json(res, 409, { error: `Modellen ${runtimeModel.id || ""} krever API-nøkkel for ${runtimeProvider}. Legg den inn i Innstillinger → Leverandører.` });
-            }
+          if (runtimeProvider && !localProviders.has(runtimeProvider) && !providerHasKey(runtimeProvider)) {
+            return json(res, 409, { error: `Modellen ${runtimeModel.id || ""} krever API-nøkkel for ${runtimeProvider}. Legg den inn i Innstillinger → Leverandører, eller i OMP.` });
           }
         }
         const usageGuard = runtime.state?.contextUsage || {};
@@ -7334,6 +7430,7 @@ async function handle(req, res) {
           runtime.dupAt = 0;
           runtime.nearDupStreak = 0;
           runtime.toolCalls = [];
+          runtime.seenToolIds = new Set();
           runtime.loopGuard = null;
           runtime.lastLoopCheckAt = 0;
           ack = await runtime.rpc("prompt", { message: outbound, ...(images.length ? { images } : {}), ...(body.streamingBehavior ? { streamingBehavior: body.streamingBehavior } : {}) }, 60000);

@@ -10,6 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -50,6 +51,17 @@ fs.writeFileSync(path.join(bridgeDir, "config.json"), JSON.stringify({
   ollamaUrl: "http://127.0.0.1:9", strataUrl: "http://127.0.0.1:9",
 }, null, 2));
 
+// OMP's own key store, so the bridge can prove it reads keys the user already
+// added in OMP (and never returns them).
+const ompAuthDb = path.join(root, "omp", "agent", "agent.db");
+fs.mkdirSync(path.dirname(ompAuthDb), { recursive: true });
+{
+  const db = new DatabaseSync(ompAuthDb);
+  db.exec("CREATE TABLE auth_credentials (id INTEGER PRIMARY KEY, provider TEXT, credential_type TEXT, data TEXT)");
+  db.prepare("INSERT INTO auth_credentials (provider, credential_type, data) VALUES (?, ?, ?)")
+    .run("deepseek", "api_key", JSON.stringify({ key: "sk-test-omp-key-0123456789", source: "login" }));
+  db.close();
+}
 const env = {
   ...process.env,
   USERPROFILE: homeDir,
@@ -64,6 +76,7 @@ const env = {
   OMPCHAT_BRIDGE_TOKEN: TOKEN,
   OMP_GPU_STATE_FILE: path.join(root, "gpu.json"),
   OMPCHAT_BRIDGE_QUIET: "1",
+  OMP_AUTH_DB: ompAuthDb,
 };
 const bridge = spawn(process.execPath, [path.join(bridgeDir, "omp-bridge.mjs")], {
   cwd: bridgeDir, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
@@ -223,7 +236,18 @@ try {
     bundleText.includes("\"config\"") && bundleText.includes("\"logs\"") && bundleText.includes("\"doctor\"")
       || (bundle.body && bundle.body.config && bundle.body.logs));
   check("pakken sladder tokenet", !bundleText.includes(TOKEN), bundleText.slice(0, 120));
-  section("6. Innstillinger og verktøy");
+  
+section("9. Leverandørnøkler: bridgen leser OMP sin nøkkelbase");
+{
+  const keys = await request("GET", "/api/omp/keys");
+  check("endepunktet svarer 200", keys.status === 200, JSON.stringify(keys.body));
+  const deepseek = (keys.body?.providers || []).find((item) => item.provider === "deepseek");
+  check("deepseek er med", !!deepseek, JSON.stringify(keys.body));
+  check("nøkkelen er funnet", deepseek?.hasKey === true, deepseek?.source);
+  check("kilden er OMP", deepseek?.source === "omp", deepseek?.source);
+  check("nøkkelen returneres aldri", !JSON.stringify(keys.body || {}).includes("sk-test-omp-key"), "lekkasje");
+}
+section("6. Innstillinger og verktøy");
   const settings = await request("GET", "/api/settings");
   check("innstillinger svarer 200", settings.status === 200);
   check("innstillinger oppgir port", settings.body?.values?.port === PORT);

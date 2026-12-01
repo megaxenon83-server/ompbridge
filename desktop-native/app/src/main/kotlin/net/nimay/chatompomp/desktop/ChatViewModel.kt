@@ -68,6 +68,8 @@ class ChatViewModel {
     var activeTitle by mutableStateOf("")
         private set
     var activeModelName by mutableStateOf("")
+    /** "provider/id" the session itself last used; restored when the model list arrives. */
+    private var pendingSessionModel by mutableStateOf("")
         private set
     var messages by mutableStateOf<List<Entry>>(emptyList())
         private set
@@ -446,6 +448,9 @@ class ChatViewModel {
             }.filter { it.text.isNotBlank() || it.thinking.isNotBlank() || it.toolName.isNotBlank() }
             data.optJSONObject("model")?.let { model ->
                 model.optString("name").takeIf { it.isNotBlank() }?.let { activeModelName = it }
+                val provider = model.optString("provider")
+                val id = model.optString("id")
+                if (provider.isNotBlank() && id.isNotBlank()) pendingSessionModel = "$provider/$id"
             }
         }
     }
@@ -460,6 +465,30 @@ class ChatViewModel {
         }
     }
 
+    /**
+     * A chat keeps its model, but the PC holds only one at a time. This reconciles
+     * the two: only when the chat's saved model differs from the running one, and
+     * never while a turn is running.
+     */
+    private fun restoreSessionModel() {
+        val wanted = pendingSessionModel
+        if (wanted.isBlank() || busy) return
+        val provider = wanted.substringBefore("/")
+        val id = wanted.substringAfter("/", wanted)
+        if (provider.isBlank() || id.isBlank()) return
+        if (provider == activeProvider && id == activeModelId) { pendingSessionModel = ""; return }
+        val known = models.firstOrNull { it.id == id && it.provider == provider }
+        pendingSessionModel = ""
+        if (known == null) {
+            noticeText = tr(
+                "Samtalen brukte $id, men den finnes ikke lenger på PC-en.",
+                "This chat used $id, but that model is no longer on the PC.",
+            )
+            return
+        }
+        chooseModel(known)
+    }
+
     fun loadModels() {
         if (!connected || activeCwd.isBlank()) return
         scope.launch {
@@ -467,6 +496,7 @@ class ChatViewModel {
                 val data = bridge.get("/api/models", mapOf("cwd" to activeCwd))
                 models = ModelInfo.list(data.optJSONArray("models"))
                 if (activeProvider.isNotBlank() && activeModelId.isNotBlank()) syncThinking(activeProvider, activeModelId)
+                restoreSessionModel()
             }.onFailure { error = it.message ?: "Kunne ikke hente modeller." }
         }
     }

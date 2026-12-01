@@ -68,6 +68,40 @@ function findNearDuplicate(previous, current, threshold = 0.8) {
   return { hit, score };
 }
 
+/** Deterministic JSON so `{a:1,b:2}` and `{b:2,a:1}` produce the same key. */
+function stableStringify(value) {
+  if (value === null || value === undefined) return "null";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
+  if (typeof value === "object") {
+    return "{" + Object.keys(value).sort()
+      .map((key) => JSON.stringify(key) + ":" + stableStringify(value[key]))
+      .join(",") + "}";
+  }
+  return JSON.stringify(String(value));
+}
+
+/**
+ * Identity of one tool call: the tool name plus its *real* arguments.
+ *
+ * OMP sends the arguments in `args` (inside `tool_execution_start`); reading
+ * `input`/`arguments` instead turned every call of the same tool into an
+ * identical key, so a normal project read (glob, glob, read, grep) looked like
+ * a loop and the guard killed the turn. Everything the guard compares must go
+ * through this function.
+ */
+function toolLoopKey(name, args) {
+  let serialized;
+  try {
+    serialized = stableStringify(args === undefined ? {} : args);
+  } catch {
+    serialized = "{}";
+  }
+  if (serialized.length > 400) serialized = serialized.slice(0, 400);
+  return String(name || "?") + ":" + serialized;
+}
+
 /** Same tool call four times in a row (name + normalized arguments). */
 function toolLoopHit(keys, limit = 4) {
   if (!Array.isArray(keys) || keys.length < limit) return null;
@@ -76,4 +110,14 @@ function toolLoopHit(keys, limit = 4) {
   return { kind: "verktøy", count: limit, sample: String(last[0]).slice(0, 120) };
 }
 
-module.exports = { normalizeWords, wordShingles, jaccard, compareBlocks, findRepetition, findNearDuplicate, toolLoopHit };
+module.exports = {
+  normalizeWords,
+  wordShingles,
+  jaccard,
+  compareBlocks,
+  findRepetition,
+  findNearDuplicate,
+  stableStringify,
+  toolLoopKey,
+  toolLoopHit,
+};

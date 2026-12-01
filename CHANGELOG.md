@@ -1,3 +1,20 @@
+## Bridge 2.19.3 / Desktop 0.16.2 / Android 1.5.4 (ikke publisert) — løkkevakt, OMP-nøkler og modell per samtale
+
+Tre rotårsaker rettet, alle med tester.
+
+### Løkkevakten drepte legitim lesing
+- Vakten sammenlignet verktøykall som `navn + argumenter`, men leste argumentene fra `input`/`arguments`. OMP sender dem i `args`, så hvert kall av samme verktøy ble identisk: fire `glob`/`grep` under prosjektlesing så ut som en løkke, og turen ble avbrutt etter 20–40 sekunder (loggen viste «Løkke oppdaget (verktøy x4)»).
+- Nå bygges nøkkelen med `stableStringify(frame.args)`, hvert kall telles én gang (unike `toolCallId`), og varselet navngir verktøyet og argumentene som gjentok seg.
+- «Interrupted by user» i samtalen er OMPs egen etikett når bridgen avbryter; banneret forklarer nå hva som faktisk skjedde.
+
+### Bridgen leser API-nøklene OMP allerede har
+- OMP lagrer leverandørnøkler i `%USERPROFILE%\.omp\agent\agent.db` (`auth_credentials`, JSON `{ key, source }`). Bridgen leser den read-only (node:sqlite, bufret på mtime) og regner en leverandør som konfigurert hvis nøkkelen finnes der, i `config.json` eller er lokal.
+- Nytt: `GET /api/omp/keys` viser hvilke leverandører som har nøkkel og hvor den kommer fra (`omp`/`bridge`/`local`) — aldri nøkkelen selv. `/api/models` får `usable`, `requiresKey` og `keySource`.
+- API-nøkkel-sjekken ved sending bruker samme funksjon, så en nøkkel lagt inn i OMP ikke lenger må legges inn en gang til.
+
+### Modell per samtale
+- Hver samtale husker modellen sin i transcripten (`model_change`). Bridgen rapporterer den allerede i `/api/session/messages`; appene bruker den nå: når en samtale åpnes og PC-en kjører en annen modell, byttes modellen automatisk (én modell i VRAM om gangen, aldri midt i en tur).
+- Kontekstmåleren følger modellen som faktisk kjøres (DeepSeek 1 000 000 tok, Inkling 262 144 tok i stedet for et fast tall).
 ## Bridge 2.19.1 / Desktop 0.16.1 / Android 1.5.1 (ikke publisert) — status i stedet for feilmelding
 
 Når et svar fortsatt leser konteksten (prefill) og du sender en ny melding, svarte bridgen 409
