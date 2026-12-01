@@ -66,6 +66,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
@@ -101,6 +102,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1196,7 +1198,10 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
         val switching = vm.modelSwitchPercent in 0..99
         val working = vm.busy || switching
         val statusText = vm.modelSwitchText.ifBlank {
-            if (vm.busy) metrics.ifBlank { vm.stream.phase.ifBlank { "OMP arbeider" } } else metrics
+            // While a turn runs, the bridge's phase is the honest status (and it
+            // already carries percent/tok/s). The engine metrics are the fallback
+            // for models that report no phase at all.
+            if (vm.busy) vm.stream.phase.ifBlank { metrics.ifBlank { "OMP arbeider" } } else metrics
         }
         if (statusText.isNotBlank()) {
             Row(
@@ -1255,6 +1260,46 @@ private fun ComposerBar(vm: AppViewModel, onOpenPlugins: () -> Unit = {}) {
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = { vm.clearAssistantNotice() }) { Text("Lukk") }
+            }
+        }
+        if (vm.ompMissing || vm.ompInstallBusy || vm.ompInstallError.isNotBlank()) {
+            // Guided OMP installation: the PC has no agent yet, so the app offers
+            // to download and install it there instead of sending the user to a
+            // terminal. Progress follows the bridge's omp_install events.
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    if (vm.ompInstallError.isNotBlank() || vm.ompInstall != null) vm.ompInstallLabel()
+                    else t("OMP mangler på PC-en. Appen kan installere det for deg.",
+                        "OMP is missing on the PC. The app can install it for you."),
+                    color = if (vm.ompInstallError.isNotBlank()) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                val percent = vm.ompInstallPercent()
+                if (vm.ompInstallBusy) {
+                    Spacer(Modifier.height(6.dp))
+                    if (percent >= 0) {
+                        LinearProgressIndicator(
+                            progress = percent / 100f,
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                        )
+                    } else {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                    }
+                }
+                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!vm.ompInstallBusy) {
+                        TextButton(onClick = { vm.installOmp() }) {
+                            Text(if (vm.ompInstallError.isNotBlank()) t("Prøv igjen", "Retry") else t("Installer OMP", "Install OMP"))
+                        }
+                    }
+                    TextButton(onClick = { vm.dismissOmpInstall() }) { Text(t("Lukk", "Dismiss")) }
+                }
             }
         }
         Surface(
@@ -2423,6 +2468,108 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit, onOpenPlugins: () -> Un
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Label(t("PC-EN", "THE PC"))
+            LaunchedEffect(Unit) { vm.loadServerSettings() }
+            val settings = vm.serverSettings
+            var ollama by remember(settings) { mutableStateOf(settings?.optString("ollamaUrl") ?: "") }
+            var strata by remember(settings) { mutableStateOf(settings?.optString("strataUrl") ?: "") }
+            var port by remember(settings) { mutableStateOf(settings?.optInt("port", 0)?.takeIf { it > 0 }?.toString() ?: "") }
+            var defaultProvider by remember(settings) {
+                mutableStateOf(settings?.optJSONObject("defaultModel")?.optString("provider") ?: "")
+            }
+            var defaultModelId by remember(settings) {
+                mutableStateOf(settings?.optJSONObject("defaultModel")?.optString("modelId") ?: "")
+            }
+            var showModelPicker by remember { mutableStateOf(false) }
+            OutlinedTextField(
+                value = ollama,
+                onValueChange = { ollama = it },
+                label = { Text(t("Ollama-adresse", "Ollama address")) },
+                placeholder = { Text("http://127.0.0.1:11434") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+            OutlinedTextField(
+                value = strata,
+                onValueChange = { strata = it },
+                label = { Text(t("Strata-adresse", "Strata address")) },
+                placeholder = { Text("http://127.0.0.1:8080") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+            OutlinedTextField(
+                value = port,
+                onValueChange = { port = it.filter { ch -> ch.isDigit() }.take(5) },
+                label = { Text(t("Bridge-port", "Bridge port")) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+            Text(
+                t("Porten gjelder etter at OMP Bridge er startet på nytt på PC-en.",
+                    "The port applies after OMP Bridge is restarted on the PC."),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (vm.models.isEmpty()) vm.loadModels()
+                        showModelPicker = true
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(t("Standardmodell for nye samtaler", "Default model for new chats"), modifier = Modifier.weight(1f))
+                Text(
+                    defaultModelId.ifBlank { t("Ingen", "None") },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                )
+                Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp))
+                DropdownMenu(expanded = showModelPicker, onDismissRequest = { showModelPicker = false }) {
+                    DropdownMenuItem(text = { Text(t("Ingen", "None")) }, onClick = {
+                        defaultProvider = ""
+                        defaultModelId = ""
+                        showModelPicker = false
+                    })
+                    for (model in vm.models) {
+                        val provider = model.optString("provider")
+                        val id = model.optString("id")
+                        DropdownMenuItem(
+                            text = { Text(model.optString("name").ifBlank { id }) },
+                            onClick = {
+                                defaultProvider = provider
+                                defaultModelId = id
+                                showModelPicker = false
+                            },
+                        )
+                    }
+                }
+            }
+            if (vm.serverSettingsError.isNotBlank() || vm.serverSettingsSaved.isNotBlank()) {
+                Text(
+                    vm.serverSettingsError.ifBlank { vm.serverSettingsSaved },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (vm.serverSettingsError.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+            Row(Modifier.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    vm.clearServerSettingsMessage()
+                    vm.saveServerSettings(
+                        ollamaUrl = ollama,
+                        strataUrl = strata,
+                        port = port,
+                        defaultModel = if (defaultProvider.isNotBlank() && defaultModelId.isNotBlank())
+                            defaultProvider to defaultModelId else null,
+                    )
+                }) { Text(t("Lagre", "Save")) }
+                TextButton(onClick = { vm.loadServerSettings() }) { Text(t("Hent på nytt", "Reload")) }
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Label(t("UTVIDELSER", "EXTENSIONS"))
             Row(

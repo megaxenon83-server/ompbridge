@@ -57,6 +57,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -1253,6 +1254,47 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(vm.assistantStep, color = theme.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (vm.ompMissing || vm.ompInstallBusy || vm.ompInstallError.isNotBlank()) {
+                // Guided OMP installation: the PC has no agent yet, so the app
+                // downloads and installs it there instead of asking the user to
+                // open a terminal.
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(8.dp)).background(theme.brand.copy(alpha = 0.10f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                ) {
+                    Text(
+                        if (vm.ompInstallError.isNotBlank() || vm.ompInstall != null) vm.ompInstallLabel()
+                        else t("OMP mangler på PC-en. Appen kan installere det for deg.",
+                            "OMP is missing on the PC. The app can install it for you."),
+                        color = if (vm.ompInstallError.isNotBlank()) Color(0xFFE5534B) else theme.muted,
+                        fontSize = 12.sp,
+                    )
+                    val percent = vm.ompInstallPercent()
+                    if (vm.ompInstallBusy) {
+                        Spacer(Modifier.height(7.dp))
+                        if (percent >= 0) {
+                            LinearProgressIndicator(progress = percent / 100f, modifier = Modifier.fillMaxWidth().height(3.dp))
+                        } else {
+                            LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
+                        }
+                    }
+                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!vm.ompInstallBusy) {
+                            Text(
+                                if (vm.ompInstallError.isNotBlank()) t("Prøv igjen", "Retry") else t("Installer OMP", "Install OMP"),
+                                color = theme.brand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable { vm.installOmp() }.padding(vertical = 2.dp),
+                            )
+                        }
+                        Text(
+                            t("Lukk", "Dismiss"),
+                            color = theme.muted, fontSize = 12.sp,
+                            modifier = Modifier.clickable { vm.dismissOmpInstall() }.padding(vertical = 2.dp),
+                        )
+                    }
                 }
             }
             if (vm.loopGuardText.isNotBlank()) {

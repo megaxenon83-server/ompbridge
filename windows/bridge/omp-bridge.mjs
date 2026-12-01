@@ -23,6 +23,7 @@ import crypto from "node:crypto";
 import { spawn, exec, execFile, execFileSync, execSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import loopGuard from "./loop-guard.cjs";
 import turnModule from "./omp-turn-changes.cjs";
 import workspaceModule from "./omp-workspace.cjs";
 import adb from "./adb.cjs";
@@ -31,7 +32,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.17.0";
+const VERSION = "2.18.0";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -132,13 +133,33 @@ async function getResources() {
     timestamp: Date.now(),
   };
 }
-const OMP_BIN = (() => {
-  // 1. Respect OMP_BIN environment variable
-  if (process.env.OMP_BIN) return process.env.OMP_BIN;
+/**
+ * Where OMP lives. Resolved once at start-up and re-resolved after the guided
+ * installation (or when the user points OMP_BIN somewhere new), so installing
+ * OMP from the app does not require restarting the bridge.
+ */
+function resolveOmpBin() {
+  // 1. Respect OMP_BIN environment variable — but only while it points at
+  // something, so an uninstalled or moved copy cannot shadow a fresh install.
+  const envBin = String(process.env.OMP_BIN || "").trim();
+  if (envBin) {
+    const parts = envBin.includes("|") ? envBin.split("|") : [envBin];
+    const exists = parts.every((part) => {
+      try { return !/[\\/]/.test(part) || fs.existsSync(part); } catch { return false; }
+    });
+    if (exists) return envBin;
+    // log() is not ready during module start-up, so ignore failures here.
+    try { log("warn", `OMP_BIN peker på noe som ikke finnes (${envBin}) – ser etter andre installasjoner.`); } catch {}
+  }
   // 1b. Fall back to saved omp-bin.txt next to the bridge
   try {
     const saved = fs.readFileSync(path.join(HERE, "omp-bin.txt"), "utf8").trim();
     if (saved) return saved;
+  } catch { /* ignore */ }
+  // 1c. The copy our guided install manages
+  try {
+    const managed = path.join(HERE, "..", "omp", process.platform === "win32" ? "omp.exe" : "omp");
+    if (fs.existsSync(managed)) return managed;
   } catch { /* ignore */ }
   // 2. Bun-based OMP (run with bun) - preferred over the broken bun shim
   const bunCliJs = path.join(os.homedir(), ".bun", "install", "global", "node_modules", "@oh-my-pi", "pi-coding-agent", "dist", "cli.js");
@@ -171,6 +192,8 @@ const OMP_BIN = (() => {
     path.join(os.homedir(), ".npm-global", "bin", "omp"),
     "/usr/local/bin/omp",
     "/usr/bin/omp",
+    // The vendor's own default install location on Windows
+    path.join(os.homedir(), "AppData", "Local", "omp", "omp.exe"),
   ];
   for (const candidate of npmGlobalCandidates) {
     try {
@@ -185,12 +208,290 @@ const OMP_BIN = (() => {
   // 6. Last resort: let the OS resolve "omp" via system PATH instead of a
   // hardcoded, version-specific file that may not exist after an update.
   return "omp";
-})();
-// If OMP_BIN is "exe|entry", split it
-const _ompBinParts = OMP_BIN.includes("|") ? OMP_BIN.split("|") : [OMP_BIN, null];
-const OMP_BIN_EXEC = _ompBinParts[0];
-const OMP_BIN_ENTRY = _ompBinParts[1];
-const workspace = workspaceModule.createWorkspace(HERE, OMP_BIN_EXEC, OMP_BIN_ENTRY);
+}
+
+let OMP_BIN = resolveOmpBin();
+let _ompBinParts = OMP_BIN.includes("|") ? OMP_BIN.split("|") : [OMP_BIN, null];
+let OMP_BIN_EXEC = _ompBinParts[0];
+let OMP_BIN_ENTRY = _ompBinParts[1];
+let workspace = workspaceModule.createWorkspace(HERE, OMP_BIN_EXEC, OMP_BIN_ENTRY);
+
+/** Re-resolve OMP after an install or a settings change. */
+function refreshOmpBin() {
+  OMP_BIN = resolveOmpBin();
+  _ompBinParts = OMP_BIN.includes("|") ? OMP_BIN.split("|") : [OMP_BIN, null];
+  OMP_BIN_EXEC = _ompBinParts[0];
+  OMP_BIN_ENTRY = _ompBinParts[1];
+  workspace = workspaceModule.createWorkspace(HERE, OMP_BIN_EXEC, OMP_BIN_ENTRY);
+  return ompStatus();
+}
+
+const OMP_INSTALL_HINT = {
+  npm: "npm install -g @oh-my-pi/pi-coding-agent",
+  bun: "bun install -g @oh-my-pi/pi-coding-agent",
+  url: "https://github.com/can1357/oh-my-pi",
+  script: "irm https://omp.sh/install.ps1 | iex",
+  text: "Oh My Pi (OMP) mangler. Installer det med knappen «Installer OMP», eller pek OMP_BIN til omp.exe i Innstillinger → Avansert.",
+};
+
+function ompStatus() {
+  const exe = OMP_BIN_EXEC;
+  const entry = OMP_BIN_ENTRY;
+  const looksLikePath = /[\\/]/.test(exe);
+  const inPath = () => {
+    const names = process.platform === "win32" ? ["omp.exe", "omp.cmd", "omp.bat"] : ["omp"];
+    for (const dir of (process.env.PATH || "").split(path.delimiter).filter(Boolean)) {
+      for (const name of names) {
+        try { if (fs.existsSync(path.join(dir, name))) return path.join(dir, name); } catch {}
+      }
+    }
+    return null;
+  };
+  let available = false;
+  let resolved = exe;
+  let source = "OMP_BIN";
+  if (entry) {
+    try { available = fs.existsSync(exe) && fs.existsSync(entry); } catch {}
+    source = "bun";
+  } else if (looksLikePath) {
+    try { available = fs.existsSync(exe); } catch {}
+  } else {
+    const found = inPath();
+    available = !!found;
+    if (found) resolved = found;
+    source = "PATH";
+  }
+  return { available, exec: resolved, entry: entry || null, source, version: available ? (ompVersionCache.version || null) : null,
+    hint: available ? null : OMP_INSTALL_HINT };
+}
+
+// ---------------------------------------------------------------------------
+// Guided OMP installation
+//
+// OMP is a 280 MB native binary, not an npm package we can bundle: the npm
+// package needs Bun and pulls 60 MB of dependencies, while the vendor's own
+// installer downloads a single executable from a build service that publishes
+// its SHA256. This does exactly that, model and machine independent: ask the
+// build service for the right binary for this architecture, stream it to a
+// temporary file with progress, verify the checksum, move it into place and
+// point the bridge at it. No PowerShell policy, no shell, no PATH changes.
+// ---------------------------------------------------------------------------
+
+const OMP_BUILD_URL = (process.env.OMPCHAT_OMP_BUILD_URL || "https://build.stencil.so").replace(/\/+$/, "");
+const ompVersionCache = { at: 0, version: null };
+let ompInstallJob = null;
+
+function ompBuildTarget() {
+  if (process.platform === "win32") return process.arch === "arm64" ? "windows-arm64" : "windows-x86_64";
+  if (process.platform === "darwin") return process.arch === "arm64" ? "macos-arm64" : "macos-x64";
+  return process.arch === "arm64" ? "linux-arm64" : "linux-x64";
+}
+
+function ompInstallDir() {
+  if (ompInstallDirCache) return ompInstallDirCache;
+  // Next to the bridge (i.e. inside the product folder) when that is writable,
+  // otherwise the user's own local app data. Never Program Files.
+  const candidates = [
+    path.join(HERE, "..", "omp"),
+    path.join(process.env.LOCALAPPDATA || path.join(HOME, "AppData", "Local"), "Nimay", "OMPBridge", "omp"),
+    path.join(HOME, ".local", "share", "omp"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      fs.mkdirSync(candidate, { recursive: true });
+      fs.accessSync(candidate, fs.constants.W_OK);
+      ompInstallDirCache = path.resolve(candidate);
+      return ompInstallDirCache;
+    } catch { /* try the next one */ }
+  }
+  ompInstallDirCache = path.join(HERE, "omp");
+  return ompInstallDirCache;
+}
+let ompInstallDirCache = null;
+
+/** Ask the build service which binary this machine should get. */
+async function fetchOmpRelease({ version = "" } = {}) {
+  const target = ompBuildTarget();
+  const route = version
+    ? `${OMP_BUILD_URL}/api/products/omp/versions/${encodeURIComponent(version)}/${target}`
+    : `${OMP_BUILD_URL}/api/products/omp/latest/${target}?channel=stable`;
+  const response = await fetch(route, { signal: AbortSignal.timeout(20000), headers: { accept: "application/json" } });
+  if (!response.ok) throw new Error(`OMP-byggeserveren svarte ${response.status}. Sjekk internettforbindelsen.`);
+  const data = await response.json();
+  const file = data?.file || {};
+  const download = String(data?.download || "");
+  const sha256 = String(file.sha256 || "").toLowerCase();
+  if (!download || !/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new Error("OMP-byggeserveren returnerte ikke en nedlasting med sjekksum.");
+  }
+  if (!/^https:/i.test(download) && !/^http:\/\/(127\.0\.0\.1|localhost)\b/i.test(download)) {
+    throw new Error("Nedlastingsadressen fra byggeserveren er ikke HTTPS.");
+  }
+  return { version: String(data?.build?.version || data?.version || ""), download, sha256,
+    size: Number(file.size || 0), name: String(file.name || ""), target };
+}
+
+function setOmpInstallJob(patch) {
+  if (!ompInstallJob) return;
+  Object.assign(ompInstallJob, patch, { at: Date.now() });
+  const event = { type: "omp_install", ...ompInstallJob };
+  for (const runtime of runtimes.values()) runtime.broadcast(event);
+  globalBroadcast(event);
+  log("info", `OMP-installasjon: ${ompInstallJob.stage}${ompInstallJob.percent != null ? ` ${ompInstallJob.percent} %` : ""}` +
+    (ompInstallJob.error ? ` – ${ompInstallJob.error}` : ""));
+}
+
+async function downloadFile(url, destination, onProgress, { timeoutMs = 1800000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { signal: controller.signal, redirect: "follow" });
+    if (!response.ok || !response.body) throw new Error(`Nedlastingen feilet (HTTP ${response.status}).`);
+    const total = Number(response.headers.get("content-length") || 0);
+    const hash = crypto.createHash("sha256");
+    const out = fs.createWriteStream(destination);
+    let received = 0;
+    try {
+      for await (const chunk of response.body) {
+        hash.update(chunk);
+        received += chunk.length;
+        if (!out.write(chunk)) await new Promise((resolve) => out.once("drain", resolve));
+        onProgress?.(received, total);
+      }
+    } finally {
+      await new Promise((resolve, reject) => out.end((error) => error ? reject(error) : resolve()));
+    }
+    return { sha256: hash.digest("hex"), bytes: received, total };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function ompVersionOf(exe) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(exe, ["--version"], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+      let text = "";
+      const timer = setTimeout(() => { try { child.kill("SIGKILL"); } catch {} resolve(null); }, 20000);
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => { text += chunk; });
+      child.on("error", () => { clearTimeout(timer); resolve(null); });
+      child.on("exit", () => {
+        clearTimeout(timer);
+        const match = String(text).match(/(\d+\.\d+\.\d+)/);
+        resolve(match ? match[1] : null);
+      });
+    } catch { resolve(null); }
+  });
+}
+
+/**
+ * Run the guided installation in the background so the HTTP call can answer at
+ * once: a 280 MB download can take minutes on a slow line, and both clients
+ * follow it through `omp_install` events.
+ */
+function startOmpInstall({ version = "", force = false } = {}) {
+  if (ompInstallJob?.state === "running") return ompInstallJob;
+  ompInstallJob = {
+    id: crypto.randomUUID(),
+    state: "running",
+    stage: "resolving",
+    percent: 0,
+    bytes: 0,
+    total: 0,
+    version: version || null,
+    installDir: ompInstallDir(),
+    startedAt: Date.now(),
+    at: Date.now(),
+    error: null,
+  };
+  const job = ompInstallJob;
+  setOmpInstallJob({});
+  (async () => {
+    let temporary = "";
+    try {
+      if (!force && ompStatus().available) {
+        setOmpInstallJob({ state: "done", stage: "done", percent: 100, alreadyInstalled: true });
+        return;
+      }
+      const release = await fetchOmpRelease({ version });
+      const dir = job.installDir;
+      fs.mkdirSync(dir, { recursive: true });
+      const target = path.join(dir, IS_WINDOWS ? "omp.exe" : "omp");
+      temporary = path.join(dir, ".omp.download" + (IS_WINDOWS ? ".exe" : ""));
+      setOmpInstallJob({ stage: "downloading", version: release.version, percent: 0, bytes: 0, total: release.size });
+      // Replacing a running binary fails on Windows: stop the runtimes first.
+      for (const runtime of [...runtimes.values()]) {
+        try { await runtime.stop(); } catch {}
+      }
+      let lastAt = 0;
+      const { sha256, bytes } = await downloadFile(release.download, temporary, (received, total) => {
+        const now = Date.now();
+        const percent = total ? Math.min(99, Math.round((received / total) * 100)) : 0;
+        if (now - lastAt < 500 && percent < 99) return;
+        lastAt = now;
+        setOmpInstallJob({ percent, bytes: received, total: total || release.size });
+      });
+      setOmpInstallJob({ stage: "verifying", percent: 100, bytes, sha256 });
+      if (sha256 !== release.sha256) {
+        throw new Error(`Sjekksummen stemte ikke (forventet ${release.sha256.slice(0, 12)}…, fikk ${sha256.slice(0, 12)}…).`);
+      }
+      setOmpInstallJob({ stage: "installing" });
+      fs.renameSync(temporary, target);
+      fs.writeFileSync(path.join(HERE, "omp-bin.txt"), target);
+      refreshOmpBin();
+      const reported = await ompVersionOf(target);
+      ompVersionCache.version = reported || release.version;
+      ompVersionCache.at = Date.now();
+      const status = ompStatus();
+      if (!status.available) throw new Error("OMP ble lastet ned, men bridgen fant den ikke etterpå.");
+      setOmpInstallJob({ state: "done", stage: "done", percent: 100, version: reported || release.version,
+        bytes, alreadyInstalled: false });
+      log("info", `OMP ${reported || release.version} installert i ${target}`);
+      for (const runtime of runtimes.values()) {
+        runtime.broadcast({ type: "backend", status: "ready", cwd: runtime.cwd });
+      }
+    } catch (error) {
+      try { if (temporary) fs.rmSync(temporary, { force: true }); } catch {}
+      setOmpInstallJob({ state: "failed", stage: "failed", error: String(error?.message || error) });
+    }
+  })();
+  return job;
+}
+
+function privatePeer(address) {
+  if (!address) return false;
+  const raw = String(address).replace(/^::ffff:/, "");
+  if (raw === "::1" || raw === "127.0.0.1") return true;
+  if (raw.startsWith("127.") || raw.startsWith("10.") || raw.startsWith("192.168.")) return true;
+  if (raw.startsWith("169.254.")) return false;
+  const m = raw.match(/^172\.(\d+)\./);
+  if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
+  if (/^(fc|fd|fe80)/i.test(raw)) return true;
+  const cg = raw.match(/^100\.(\d+)\./);
+  if (cg && Number(cg[1]) >= 64 && Number(cg[1]) <= 127) return true;
+  return false;
+}
+
+function pairingAddresses() {
+  const all = [];
+  for (const [name, infos] of Object.entries(os.networkInterfaces())) {
+    for (const info of infos || []) {
+      if (!info || info.internal) continue;
+      const family = info.family === 4 || info.family === "IPv4";
+      if (!family) continue;
+      const ip = info.address;
+      if (!ip || ip.startsWith("169.254.")) continue;
+      const tailscale = /^100\.(\d+)\./.test(ip);
+      const lan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+      if (!tailscale && !lan) continue;
+      all.push({ name, address: ip, kind: tailscale ? "tailscale" : "lan" });
+    }
+  }
+  const score = (a) => (a.kind === "lan" ? 2 : 1);
+  all.sort((a, b) => score(b) - score(a));
+  return all;
+}
 const HOME = os.homedir();
 let SESSIONS_ROOT = path.join(HOME, ".omp", "agent", "sessions");
 let TRASH_ROOT = path.join(SESSIONS_ROOT, "_ompchat-trash");
@@ -287,8 +588,15 @@ function readConfig() {
     token: process.env.OMPCHAT_BRIDGE_TOKEN || cfg.token || "",
     approvalMode: cfg.approvalMode || "always-ask",
     reasoningLevel: cfg.reasoningLevel || "normal",
+    // Model applied to new conversations when set from the apps.
+    defaultModel: cfg.defaultModel && typeof cfg.defaultModel === "object" && cfg.defaultModel.provider && cfg.defaultModel.modelId
+      ? { provider: String(cfg.defaultModel.provider), modelId: String(cfg.defaultModel.modelId) }
+      : null,
     approved: Array.isArray(cfg.approved) ? cfg.approved : [],
     allowBash: cfg.allowBash !== false,
+    ollamaUrl: String(cfg.ollamaUrl || process.env.OMPCHAT_OLLAMA_URL || "http://127.0.0.1:11434").replace(/\/+$/, ""),
+    strataUrl: String(cfg.strataUrl || process.env.OMPCHAT_STRATA_URL || "http://127.0.0.1:8080").replace(/\/+$/, ""),
+    allowPublic: cfg.allowPublic === true,
     projectRoots: Array.isArray(cfg.projectRoots) && cfg.projectRoots.length
       ? cfg.projectRoots
       : [
@@ -374,7 +682,7 @@ function assistantTouch() {
 async function unloadAssistantModel() {
   if (!ASSISTANT.model) return false;
   try {
-    await fetch("http://127.0.0.1:11434/api/generate", {
+    await fetch(CONFIG.ollamaUrl + "/api/generate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: ASSISTANT.model, keep_alive: 0 }),
@@ -677,13 +985,13 @@ async function releaseAllVram() {
   }
   // Ollama-modeller som ikke staar i managed-listen
   try {
-    const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(1500) })).json();
+    const ps = await (await fetch(CONFIG.ollamaUrl + "/api/ps", { signal: AbortSignal.timeout(1500) })).json();
     for (const item of ps.models || []) {
       const name = item.name || item.model;
       if (!name) continue;
       if (ASSISTANT.model && name === ASSISTANT.model) continue;
       try {
-        await fetch("http://127.0.0.1:11434/api/generate", {
+        await fetch(CONFIG.ollamaUrl + "/api/generate", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ model: name, keep_alive: 0 }),
@@ -818,7 +1126,7 @@ async function ensureAssistantModel() {
   // en lang samtale, og passer fortsatt sammen med talemotoren i VRAM.
   const numCtx = Math.max(16384, Number(ASSISTANT.numCtx) || 32768);
   try {
-    await fetch("http://127.0.0.1:11434/api/generate", {
+    await fetch(CONFIG.ollamaUrl + "/api/generate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -829,7 +1137,7 @@ async function ensureAssistantModel() {
       }),
       signal: AbortSignal.timeout(120000),
     });
-    const ps = await (await fetch("http://127.0.0.1:11434/api/ps", { signal: AbortSignal.timeout(2000) })).json();
+    const ps = await (await fetch(CONFIG.ollamaUrl + "/api/ps", { signal: AbortSignal.timeout(2000) })).json();
     const loaded = (ps.models || []).some((item) => (item.name || item.model) === ASSISTANT.model);
     return { model: ASSISTANT.model, loaded };
   } catch (error) {
@@ -1482,6 +1790,338 @@ function buildAppMessages(entries) {
 }
 
 // ---------------------------------------------------------------------------
+// Turn lifecycle
+//
+// One place decides when a turn starts and when it is over. Before this the
+// bridge cleared "is the session busy?" state by hand in a dozen branches
+// (agent_end, prompt_result, session_settled, error frames, abort, retry, loop
+// guard, watchdog), and a single missed branch left the session locked: the
+// next message from the app got HTTP 409 «Vent til det aktive svaret er
+// ferdig» even though the answer had arrived. Every path now ends a turn
+// through settleTurn().
+//
+// Every turn carries a monotonically increasing token. Frames that arrive for
+// a turn that is already settled (or before OMP has acknowledged the new
+// prompt) are stragglers and must never resurrect runtime.working, refresh the
+// activity clock or end the next turn.
+// ---------------------------------------------------------------------------
+
+const TURN_TERMINAL_FRAMES = new Set(["agent_end", "prompt_result", "session_settled"]);
+const TURN_FAILURE_FRAMES = new Set(["error", "stream_stalled", "stream_error", "prompt_error"]);
+const TURN_SCOPED_FRAMES = new Set([
+  "agent_start", "agent_end", "turn_start", "turn_end",
+  "message_start", "message_update", "message_end",
+  "tool_execution_start", "tool_execution_update", "tool_stream_update", "tool_execution_end",
+  "prompt_result", "session_settled",
+  "error", "stream_stalled", "stream_error", "prompt_error",
+]);
+
+/** Shown in the clients while they translate the phase code themselves. */
+const TURN_PHASE_LABELS = {
+  starting: "Forbereder",
+  preparing: "Forbereder OMP",
+  loading: "Laster modellen",
+  unloading: "Avlaster forrige modell",
+  waiting_gpu: "Venter på ledig GPU",
+  prefill: "Leser konteksten",
+  reasoning: "Resonnerer",
+  generating: "Skriver svaret",
+  tool: "Bruker et verktøy",
+  compacting: "Komprimerer konteksten",
+  waiting_input: "Venter på svar fra deg",
+  stalled: "Venter på motoren",
+  idle: "Klar",
+};
+
+// Timeouts are activity based, not pure wall clock: a cold model can spend
+// minutes loading, prefilling or reasoning without producing a token, and that
+// is not a hang. A turn is only declared hung when nothing moves at all *and*
+// the inference engine itself is demonstrably idle.
+const TURN_SLOW_MS = Number(process.env.OMPCHAT_TURN_SLOW_MS || 45000);
+const TURN_HANG_MS = Number(process.env.OMPCHAT_TURN_HANG_MS || 240000);
+const TURN_STATUS_INTERVAL_MS = Number(process.env.OMPCHAT_TURN_STATUS_MS || 1200);
+
+function turnTokenOf(runtime) {
+  return runtime?.turn?.token ?? runtime?.settledToken ?? 0;
+}
+
+/**
+ * The single source of truth for "this session is busy". Deliberately does not
+ * consult runtime.state.isStreaming: that value is a cached snapshot from OMP
+ * and a stale one is exactly what used to lock a finished session.
+ */
+function turnBusy(runtime) {
+  if (!runtime) return false;
+  if (runtime.turn) return true;
+  return !!runtime.pendingUi?.size;
+}
+
+function turnInfo(runtime) {
+  const turn = runtime?.turn;
+  if (!turn) {
+    return { active: false, token: runtime?.settledToken ?? null, phase: "idle",
+      reason: runtime?.settledReason || null };
+  }
+  const now = Date.now();
+  return {
+    active: true,
+    token: turn.token,
+    phase: turn.phase,
+    label: TURN_PHASE_LABELS[turn.phase] || "",
+    detail: turn.detail || "",
+    source: turn.source,
+    elapsedMs: now - turn.openedAt,
+    phaseElapsedMs: now - turn.phaseAt,
+    quietMs: now - turn.lastActivityAt,
+    chars: turn.chars,
+    toolCalls: turn.toolCalls,
+    // Structured progress so the clients can localise their own status line
+    // instead of printing the bridge's Norwegian text.
+    tool: turn.toolName || "",
+    model: turn.modelName || "",
+    percent: turn.percent ?? null,
+    tokPerSec: turn.tokPerSec ?? null,
+    generated: turn.generated || 0,
+    awaitingAck: !!turn.awaitingAck,
+    slow: now - turn.lastActivityAt >= TURN_SLOW_MS,
+  };
+}
+
+function presentableTurnDetail(turn) {
+  if (!turn) return "";
+  const parts = [TURN_PHASE_LABELS[turn.phase] || ""];
+  if (turn.detail) parts.push(turn.detail);
+  parts.push(Math.round((Date.now() - turn.openedAt) / 1000) + " s");
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** Body of the 409 answer when a prompt arrives while a turn is really running. */
+function turnBusyMessage(runtime) {
+  const info = turnInfo(runtime);
+  if (!info.active) return "Vent til det aktive svaret er ferdig.";
+  const seconds = Math.round((info.elapsedMs || 0) / 1000);
+  const label = TURN_PHASE_LABELS[info.phase] || "jobber";
+  return `OMP ${label.toLowerCase()} fortsatt (${seconds} s). Vent til svaret er ferdig, eller trykk Stopp.`;
+}
+
+/**
+ * Open a turn. Returns the turn token that every terminal signal is checked
+ * against. `awaitingAck` means the prompt RPC is still in flight: OMP has not
+ * accepted the work yet, so any turn-scoped frame in that window belongs to
+ * the previous turn.
+ */
+function beginTurn(runtime, source = "prompt", extra = {}) {
+  const previous = runtime.turn;
+  if (previous) {
+    // A new turn while one is open means the old one is being replaced (retry,
+    // regenerate). Do not leave its card floating.
+    try { turnChanges.invalidate(runtime); } catch {}
+  }
+  runtime.turnSeq = (runtime.turnSeq || 0) + 1;
+  const now = Date.now();
+  const token = runtime.turnSeq;
+  runtime.turn = {
+    token,
+    source,
+    openedAt: now,
+    lastActivityAt: now,
+    phaseAt: now,
+    phase: extra.phase || "starting",
+    detail: extra.detail || "",
+    chars: 0,
+    thinkingChars: 0,
+    toolCalls: 0,
+    frames: 0,
+    stragglers: 0,
+    awaitingAck: extra.awaitingAck !== false,
+    prompt: extra.prompt || "",
+    generated: 0,
+  };
+  runtime.turnStatusAt = 0;
+  runtime.working = true;
+  runtime.lastActivityAt = now;
+  runtime.settledAt = 0;
+  runtime.settledReason = "";
+  runtime.drainUntil = 0;
+  runtime.engineCpu = null;
+  runtime.engineActivity = null;
+  try { runtime.startModelMetrics?.(); } catch {}
+  log("info", `Tur ${token} startet i ${runtime.cwd} (${source})`);
+  publishTurnStatus(runtime, { force: true });
+  return token;
+}
+
+/**
+ * End the current turn, no matter why. Idempotent: calling it twice (or for a
+ * runtime that never had a turn) is safe and silent.
+ *
+ * options.changes   "finish" (default) keeps the change card, "cancel" drops it.
+ * options.broadcast false when the runtime is being torn down.
+ * options.ok        what to tell the clients about the outcome.
+ */
+function settleTurn(runtime, reason = "settled", options = {}) {
+  if (!runtime) return { settled: false, token: 0 };
+  const turn = runtime.turn || null;
+  const token = turn ? turn.token : (runtime.settledToken || 0);
+  const durationMs = turn ? Date.now() - turn.openedAt : 0;
+  const hadUi = !!runtime.pendingUi?.size;
+  const hadWork = !!(turn || runtime.working || runtime.state?.isStreaming || hadUi);
+  const changes = options.changes || "finish";
+  // Already settled (OMP's own terminal frame usually wins the race against
+  // /api/abort): nothing to clear and no second terminal event for the clients.
+  let hadCard = false;
+  try { hadCard = turnChanges.isActive(runtime); } catch {}
+  if (!hadWork && !hadCard) {
+    runtime.settledReason ||= reason;
+    return { settled: false, token };
+  }
+
+  runtime.turn = null;
+  runtime.working = false;
+  runtime.lastActivityAt = Date.now();
+  runtime.settledAt = Date.now();
+  runtime.settledReason = reason;
+  runtime.settledToken = token;
+  runtime.clientMessageId = undefined;
+  runtime.promptTiming = null;
+  runtime.modelPhase = null;
+  if (runtime.state) runtime.state.isStreaming = false;
+
+  if (hadUi) {
+    try { runtime.pendingUi.clear(); } catch {}
+    if (options.broadcast !== false) {
+      runtime.broadcast({ type: "ui_cancel", cwd: runtime.cwd, targetId: "" });
+    }
+  }
+
+  try { runtime.stopModelMetrics?.(); } catch {}
+  releaseRuntimeGpu(runtime);
+
+  // The turn tracker (change card) is a separate concern: a normal end keeps
+  // the card so the user can see what the answer changed, a cancelled turn
+  // throws it away.
+  try {
+    if (changes === "cancel") turnChanges.cancel(runtime);
+    else finishTurn(runtime);
+  } catch (error) {
+    log("warn", "Endringskort ved avslutning: " + error.message);
+  }
+
+  if (turn) {
+    log("info", `Tur ${turn.token} avsluttet i ${runtime.cwd}: ${reason} ` +
+      `(${Math.round(durationMs / 1000)} s, ${turn.chars} tegn, ${turn.toolCalls} verktøy)`);
+  }
+
+  if (options.broadcast !== false) {
+    runtime.broadcast({
+      type: "turn_settled",
+      cwd: runtime.cwd,
+      sessionFile: runtime.sessionFile,
+      token,
+      reason,
+      ok: options.ok !== false,
+      changes,
+      durationMs,
+      phase: "idle",
+    });
+    publishTurnStatus(runtime, { force: true, settled: true });
+  }
+  return { settled: true, token, durationMs };
+}
+
+/** Throttled status frame so both clients can show what the model is doing. */
+function publishTurnStatus(runtime, options = {}) {
+  if (!runtime?.broadcast) return;
+  const now = Date.now();
+  const turn = runtime.turn;
+  if (!turn) {
+    if (!options.settled) return;
+    runtime.broadcast({
+      type: "turn_status", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
+      active: false, token: runtime.settledToken || null, phase: "idle", label: TURN_PHASE_LABELS.idle,
+      reason: runtime.settledReason || null, elapsedMs: 0, quietMs: 0,
+    });
+    return;
+  }
+  if (!options.force && now - (runtime.turnStatusAt || 0) < TURN_STATUS_INTERVAL_MS) return;
+  runtime.turnStatusAt = now;
+  const quietMs = now - turn.lastActivityAt;
+  runtime.broadcast({
+    type: "turn_status",
+    cwd: runtime.cwd,
+    sessionFile: runtime.sessionFile,
+    active: true,
+    token: turn.token,
+    phase: turn.phase,
+    label: TURN_PHASE_LABELS[turn.phase] || "",
+    detail: turn.detail || "",
+    source: turn.source,
+    elapsedMs: now - turn.openedAt,
+    phaseElapsedMs: now - turn.phaseAt,
+    quietMs,
+    chars: turn.chars,
+    toolCalls: turn.toolCalls,
+    tool: turn.toolName || "",
+    model: turn.modelName || "",
+    percent: turn.percent ?? null,
+    tokPerSec: turn.tokPerSec ?? null,
+    generated: turn.generated || 0,
+    awaitingAck: !!turn.awaitingAck,
+    slow: quietMs >= TURN_SLOW_MS,
+    engineBusy: !!turn.engineBusy,
+  });
+}
+
+/** Mark progress: refreshes the activity clock and moves the phase. */
+function noteTurnActivity(runtime, phase, detail) {
+  const now = Date.now();
+  runtime.lastActivityAt = now;
+  const turn = runtime.turn;
+  if (!turn) return;
+  turn.lastActivityAt = now;
+  turn.frames += 1;
+  let phaseMoved = false;
+  if (phase && turn.phase !== phase) {
+    turn.phase = phase;
+    turn.phaseAt = now;
+    turn.detail = typeof detail === "string" ? detail : "";
+    phaseMoved = true;
+  } else if (typeof detail === "string" && detail !== turn.detail) {
+    turn.detail = detail;
+  }
+  // A phase change is the one update a waiting user really notices, so it is
+  // pushed immediately instead of waiting for the throttle window.
+  publishTurnStatus(runtime, phaseMoved ? { force: true } : {});
+}
+
+/**
+ * Turn-scoped frames that cannot belong to the open turn. Two cases:
+ *  - no turn is open: the frame is the tail of a turn we already settled;
+ *  - the turn is still waiting for OMP to accept the prompt (awaitingAck), so
+ *    every frame in that window is from the previous turn.
+ */
+function turnFrameIsStraggler(runtime, frame) {
+  if (!TURN_SCOPED_FRAMES.has(frame.type)) return false;
+  const turn = runtime.turn;
+  if (!turn) {
+    runtime.stragglerFrames = (runtime.stragglerFrames || 0) + 1;
+    if (runtime.stragglerFrames % 25 === 1) {
+      log("debug", `Ignorerte ramme «${frame.type}» uten aktiv tur (${runtime.stragglerFrames} totalt)`);
+    }
+    return true;
+  }
+  if (turn.awaitingAck && Date.now() - turn.openedAt < 95000 &&
+      (TURN_TERMINAL_FRAMES.has(frame.type) || TURN_FAILURE_FRAMES.has(frame.type))) {
+    // OMP has not acknowledged the new prompt yet, so this terminal frame can
+    // only belong to the turn that is being replaced. Letting it through used
+    // to end the new turn before it started, leaving the session locked.
+    turn.stragglers += 1;
+    return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // OMP RPC child
 // ---------------------------------------------------------------------------
 
@@ -1618,15 +2258,9 @@ class OmpRuntime {
         entry.reject(new Error("OMP-prosessen avsluttet"));
       }
       this.pending.clear();
-      this.pendingUi.clear();
-      this.working = false;
-      releaseRuntimeGpu(this);
-      if (turnChanges.isActive(this)) {
-        turnChanges.invalidate(this);
-        if (this.sessionFile) finishTurn(this);
-        else turnChanges.cancel(this);
-        this.broadcast({ type: "session_settled", cwd: this.cwd });
-      }
+      const lostTurn = !!this.turn;
+      settleTurn(this, "backend_exit", { changes: "cancel", ok: false });
+      if (lostTurn) this.broadcast({ type: "session_settled", cwd: this.cwd });
       this.broadcast({ type: "backend", status: "offline", cwd: this.cwd, error: this.stderrTail.slice(-3).join("\n") });
       if (gotifyEnabledFor("omp_error")) sendGotify("OMP frakoblet", `OMP-prosessen stoppet på ${this.cwd}`, 7, `offline:${this.cwd}`).catch(() => {});
     });
@@ -1644,7 +2278,7 @@ class OmpRuntime {
     try {
       await Promise.race([
         this.readyPromise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("OMP svarte ikke innen 60 sekunder")), 60000)),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("OMP svarte ikke innen 180 sekunder (modellinnlasting kan ta tid)")), 180000)),
       ]);
     } catch (error) {
       // Do not leak the process we gave up on: it would keep running unsupervised
@@ -1714,6 +2348,14 @@ class OmpRuntime {
       }
       return;
     }
+    // Late frames from an already settled turn must not touch the lifecycle.
+    // The cached OMP state is still refreshed so /api/state stays honest.
+    if (turnFrameIsStraggler(this, frame)) {
+      if (TURN_TERMINAL_FRAMES.has(frame.type) || TURN_FAILURE_FRAMES.has(frame.type)) {
+        this.refreshState?.().catch(() => {});
+      }
+      return;
+    }
     const changed = turnChanges.observe(this, frame);
     if (frame.type === "tool_execution_end" && frame.toolName === "todo" &&
         !frame.isError && Array.isArray(frame.result?.details?.phases)) {
@@ -1723,26 +2365,17 @@ class OmpRuntime {
       this.working = true;
       this.modelPhase = null;
       this.startModelMetrics();
+      noteTurnActivity(this, "prefill", "");
     }
-    if (["error", "stream_stalled", "stream_error", "prompt_error"].includes(frame.type)) {
+    if (TURN_FAILURE_FRAMES.has(frame.type)) {
       // A stalled local stream usually means a hung generation on the managed server;
       // cancel it so the next turn is not queued behind a dead request.
       noteLocalStall(this).catch(() => {});
       // The engine has given up on the turn; do not keep the session locked.
-      // The engine has given up on the turn; do not keep the session locked.
-      this.working = false;
-      this.stopModelMetrics();
-      releaseRuntimeGpu(this);
-      this.promptTiming = null;
-      finishTurn(this);
+      settleTurn(this, frame.type, { changes: "finish", ok: false });
     }
-    if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
-      this.working = false;
-      this.clientMessageId = undefined;
-      this.stopModelMetrics();
-      releaseRuntimeGpu(this);
-      this.promptTiming = null;
-      finishTurn(this);
+    if (TURN_TERMINAL_FRAMES.has(frame.type)) {
+      settleTurn(this, frame.type, { ok: frame.type !== "agent_end" || frame.stopReason !== "error" });
     }
     switch (frame.type) {
       case "ready": {
@@ -1834,18 +2467,31 @@ class OmpRuntime {
         const previous = this.assistantBlocks[index];
         this.assistantBlocks[index] = { type: kind, [field]: (previous?.[field] || "") + event.delta };
       }
+      if (type === "tool_call_start") {
+        const call = event.toolCall || {};
+        const key = String(call.name || call.toolName || "?") + ":" + JSON.stringify(call.input || call.arguments || {});
+        this.toolCalls = (this.toolCalls || []).concat(key).slice(-6);
+        const toolHit = toolLoopHit(this.toolCalls);
+        if (toolHit) loopAbort(this, toolHit);
+      }
       if (type === "message_delta" && typeof event.delta === "string" && event.delta) {
         this.loopText = ((this.loopText || "") + event.delta).slice(-20000);
         const now = Date.now();
         if (now - (this.lastLoopCheckAt || 0) > 2500) {
           this.lastLoopCheckAt = now;
-          const hit = findRepetition(this.loopText);
+          const hit = findRepetition(this.loopText) || findNearDuplicate(this, this.loopText);
           if (hit) loopAbort(this, hit);
         }
       }
       const snapshot = this.snapshotDue(type, event)
         ? summariseAssistant(event.partial || { content: this.assistantBlocks })
         : undefined;
+      const deltaChars = typeof event.delta === "string" ? event.delta.length : 0;
+      if (this.turn) {
+        if (kind === "thinking") this.turn.thinkingChars += deltaChars;
+        else this.turn.chars += deltaChars;
+      }
+      noteTurnActivity(this, kind === "thinking" ? "reasoning" : "generating");
       this.broadcast({
         type,
         cwd: this.cwd,
@@ -1883,6 +2529,11 @@ class OmpRuntime {
       if (frame.type === "message_end" && frame.message?.role === "user" && !frame.message.synthetic) this.clientMessageId = undefined;
       if (frame.type === "message_start" && frame.message?.role === "assistant") {
         this.broadcast({ type: "streaming", cwd: this.cwd, active: true });
+        noteTurnActivity(this, "prefill", "");
+      } else if (frame.type === "message_end" && frame.message?.role === "assistant") {
+        noteTurnActivity(this, "thinking", "");
+      } else if (frame.type === "message_end" && frame.message?.role === "user") {
+        noteTurnActivity(this, "prefill", "");
       }
       return;
     }
@@ -1906,6 +2557,14 @@ class OmpRuntime {
         isError: frame.isError,
       });
       if (changed && frame.toolCallId) finishTurn(this, frame.toolCallId);
+      if (frame.type === "tool_execution_start" && this.turn) {
+        this.turn.toolCalls += 1;
+        this.turn.toolName = String(frame.toolName || "");
+      }
+      if (frame.type === "tool_execution_end" && this.turn) this.turn.toolName = "";
+      noteTurnActivity(this,
+        frame.type === "tool_execution_end" ? "thinking" : "tool",
+        frame.type === "tool_execution_end" ? "" : String(frame.toolName || ""));
       return;
     }
 
@@ -1913,6 +2572,7 @@ class OmpRuntime {
       this.broadcast({ type: frame.type, cwd: this.cwd });
       if (frame.type === "agent_end") {
         this.pendingUi.clear();
+        this.broadcast({ type: "ui_cancel", cwd: this.cwd, targetId: "" });
         this.broadcast({ type: "streaming", cwd: this.cwd, active: false });
         this.refreshState().catch(() => {});
       }
@@ -1955,11 +2615,16 @@ class OmpRuntime {
   async localCommand(message) {
     if (this.commandOutput) throw new Error("En OMP-administrasjonskommando pågår.");
     this.commandOutput = [];
+    const token = this.turn ? null : beginTurn(this, "command", { awaitingAck: true });
     try {
       const result = await this.rpc("prompt", { message });
+      if (token && this.turn?.token === token) this.turn.awaitingAck = false;
       if (result?.agentInvoked !== false) throw new Error("OMP returnerte ikke et lokalt kommandosvar.");
       return this.commandOutput.join("\n");
-    } finally { this.commandOutput = null; }
+    } finally {
+      this.commandOutput = null;
+      if (token) settleTurn(this, "command_done", { changes: "keep", broadcast: false });
+    }
   }
 
   onUiRequest(frame) {
@@ -2167,6 +2832,24 @@ class OmpRuntime {
         const signature = JSON.stringify([payload.live, payload.request, payload.cache]);
         if (signature === last) return;
         last = signature;
+        // The engine's own numbers are the strongest "is it really working?"
+        // signal: prefill can run for minutes without a single token reaching us.
+        if (this.turn) {
+          const engineState = String(live.state || "").toLowerCase();
+          const busy = engineState && engineState !== "idle" && engineState !== "ready";
+          this.turn.engineBusy = !!busy;
+          if (Number.isFinite(Number(live.generated))) this.turn.generated = Number(live.generated);
+          if (Number.isFinite(Number(live.tok_s)) && Number(live.tok_s) > 0) this.turn.tokPerSec = Math.round(Number(live.tok_s));
+          if (Number.isFinite(Number(live.prompt_read)) && Number.isFinite(Number(live.prompt_total)) && Number(live.prompt_total) > 0) {
+            this.turn.percent = Math.min(100, Math.round((Number(live.prompt_read) / Number(live.prompt_total)) * 100));
+          }
+          if (busy) {
+            const phase = /prefill/.test(engineState) ? "prefill"
+              : /load|start|warm/.test(engineState) ? "loading"
+              : this.turn.phase === "tool" ? "tool" : "generating";
+            noteTurnActivity(this, phase, live.tok_s ? Math.round(Number(live.tok_s)) + " tok/s" : "");
+          }
+        }
         this.broadcast(payload);
       } catch {
         // The model server has no metrics endpoint; nothing to forward.
@@ -2189,9 +2872,8 @@ class OmpRuntime {
   }
 
   async stop() {
+    settleTurn(this, "stopped", { changes: "cancel", broadcast: true });
     this.subscribers.clear();
-    this.working = false;
-    this.stopModelMetrics();
     if (this.modelPreparation) this.modelPreparation.cancelled = true;
     if (!this.child) return;
     try {
@@ -2395,6 +3077,18 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
       engine: item?.label || (item?.mode === "ollama" ? "Ollama" : item?.managed || item?.command ? "llama.cpp" : undefined),
       detail: detailFor(phase, item), percent, elapsedMs: elapsed };
     runtime.broadcast(runtime.modelPhase);
+    if (runtime.turn) {
+      // Loading or unloading a model is real work, not a hang: it keeps the
+      // turn's activity clock fresh and gives the clients a truthful phase.
+      const turnPhase = phase === "waiting" ? "waiting_gpu"
+        : phase === "loading" ? "loading"
+        : phase === "unloading" || phase === "unloaded" ? "unloading"
+        : phase === "ready" || phase === "cloud" ? "preparing" : "preparing";
+      runtime.turn.modelName = item?.name || item?.modelId || item?.id || "";
+      runtime.turn.percent = percent;
+      noteTurnActivity(runtime, turnPhase,
+        detailFor(phase, item) + (percent != null ? ` ${percent} %` : ""));
+    }
   };
   const ticker = setInterval(() => { if (phaseName && phaseName !== "ready" && phaseName !== "failed") progress(phaseName, phaseItem); }, 700);
   runtime.modelPreparation = preparation;
@@ -2468,6 +3162,11 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
     progress("failed", model);
     throw error;
   } finally {
+    // The ticker used to outlive the preparation: every prompt left an interval
+    // behind that kept broadcasting "model_preparing" forever, which is what
+    // made both clients show a stale "Laster …95 %" overlay for good.
+    clearInterval(ticker);
+    runtime.modelPhase = null;
     if (!retained) lease?.();
     runtime.modelPreparation = undefined;
     if (preparation.cancelled) throw new Error("Oppgaven ble avbrutt.");
@@ -2520,6 +3219,72 @@ async function cancelOrphanRequests() {
   }
 }
 
+
+let hardwareCache = null;
+
+function classifyGpu(name) {
+  const value = String(name || "").toLowerCase();
+  if (/nvidia|geforce|quadro|tesla|rtx/.test(value)) return "nvidia";
+  if (/amd|radeon|instinct|ati /.test(value)) return "amd";
+  if (/intel|iris|uhd graphics|arc /.test(value)) return "intel";
+  return "unknown";
+}
+
+async function detectHardware() {
+  if (hardwareCache && Date.now() - hardwareCache.at < 60000) return hardwareCache.value;
+  const gpus = [];
+  if (process.platform === "win32") {
+    try {
+      const script = "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM,DriverVersion | ConvertTo-Json -Compress";
+      const { stdout } = await new Promise((resolve, reject) => {
+        execFile("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { windowsHide: true, timeout: 8000 },
+          (error, stdout) => error ? reject(error) : resolve({ stdout }));
+      });
+      const parsed = JSON.parse(stdout || "[]");
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of list) {
+        if (!item || !item.Name) continue;
+        if (/microsoft basic|remote display|virtual/i.test(item.Name)) continue;
+        gpus.push({
+          vendor: classifyGpu(item.Name),
+          name: String(item.Name).trim(),
+          vramMiB: item.AdapterRAM ? Math.round(Number(item.AdapterRAM) / (1024 * 1024)) : null,
+          driver: item.DriverVersion || null,
+        });
+      }
+    } catch (error) { log("debug", `GPU-oppslag feilet: ${error.message}`); }
+  }
+  try {
+    const { stdout } = await new Promise((resolve, reject) => {
+      execFile("nvidia-smi", ["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], { windowsHide: true, timeout: 6000 },
+        (error, stdout) => error ? reject(error) : resolve({ stdout }));
+    });
+    const lines = String(stdout || "").trim().split(/\r?\n/).filter(Boolean);
+    for (const line of lines) {
+      const [name, memory] = line.split(",").map((part) => part.trim());
+      const existing = gpus.find((gpu) => gpu.vendor === "nvidia" && gpu.name.replace(/^nvidia /i, "").toLowerCase() === name.replace(/^nvidia /i, "").toLowerCase());
+      if (existing) { existing.vramMiB = Number(memory) || existing.vramMiB; continue; }
+      gpus.push({ vendor: "nvidia", name, vramMiB: Number(memory) || null, driver: null });
+    }
+  } catch { /* nvidia-smi is optional */ }
+  const vendors = new Set(gpus.map((gpu) => gpu.vendor));
+  const cpu = os.cpus()?.[0]?.model || "ukjent CPU";
+  const ramGb = Math.round(os.totalmem() / (1024 ** 3) * 10) / 10;
+  let recommended;
+  if (vendors.has("nvidia")) {
+    recommended = { engine: "ollama", alternatives: ["strata", "llama.cpp"], reason: "NVIDIA-GPU funnet: Ollama gir CUDA-akselerasjon; PolyStrata kan brukes for Inkling." };
+  } else if (vendors.has("amd")) {
+    recommended = { engine: "ollama", alternatives: ["llama.cpp"], reason: "AMD-GPU funnet: Ollama bruker ROCm der det er støttet; llama.cpp Vulkan er reserve." };
+  } else if (vendors.has("intel")) {
+    recommended = { engine: "llama.cpp", alternatives: ["ollama"], reason: "Intel-GPU funnet: llama.cpp Vulkan anbefales; CPU fungerer uten GPU." };
+  } else {
+    recommended = { engine: "llama.cpp", alternatives: ["ollama"], reason: "Ingen dedikert GPU funnet: llama.cpp med CPU (eller Vulkan hvis tilgjengelig) anbefales." };
+  }
+  const value = { os: process.platform, arch: process.arch, cpu, cores: os.cpus()?.length || null, ramGb, gpus, vendors: [...vendors], recommended, at: Date.now() };
+  hardwareCache = { at: Date.now(), value };
+  return value;
+}
+
 function startOrphanGuard() {
   const timer = setInterval(() => { cancelOrphanRequests().catch(() => {}); }, 30000);
   timer.unref?.();
@@ -2532,25 +3297,21 @@ const REASONING_BUDGETS = { low: 512, normal: 1024, high: 2048 };
 const REASONING_EFFORT = { low: "low", normal: "medium", high: "high" };
 
 /** A model that repeats the same block or line forever is looping, not writing code. */
-function findRepetition(text) {
-  if (typeof text !== "string" || text.length < 900) return null;
-  const tail = text.slice(-9000);
-  const lines = tail.split("\n").map((line) => line.trim()).filter((line) => line.length > 24);
-  if (lines.length >= 9) {
-    const counts = new Map();
-    for (const line of lines) counts.set(line, (counts.get(line) || 0) + 1);
-    for (const [line, count] of counts) {
-      if (count >= 6) return { kind: "linje", count, sample: line.slice(0, 120) };
-    }
-  }
-  // Exact periodic repetition: the last 3 x p characters are identical.
-  const maxPeriod = Math.min(1800, Math.floor(tail.length / 3));
-  for (let period = 120; period <= maxPeriod; period += 1) {
-    const a = tail.slice(-period);
-    const b = tail.slice(-2 * period, -period);
-    if (a !== b) continue;
-    const c = tail.slice(-3 * period, -2 * period);
-    if (b === c) return { kind: "blokk", count: 3, sample: a.slice(0, 120) };
+const { findRepetition, findNearDuplicate: nearDuplicateWindow, toolLoopHit } = loopGuard;
+
+function findNearDuplicate(runtime, text) {
+  const words = loopGuard.normalizeWords(text);
+  if (words.length < 420) return null;
+  if (words.length - (runtime.dupAt || 0) < 200) return null;
+  runtime.dupAt = words.length;
+  const current = words.slice(-200);
+  const previous = words.slice(-400, -200);
+  const result = nearDuplicateWindow(previous, current);
+  if (result.hit) {
+    runtime.nearDupStreak = (runtime.nearDupStreak || 0) + 1;
+    if (runtime.nearDupStreak >= 2) return result.hit;
+  } else {
+    runtime.nearDupStreak = 0;
   }
   return null;
 }
@@ -2559,11 +3320,8 @@ function loopAbort(runtime, hit) {
   if (runtime.loopGuard && Date.now() - runtime.loopGuard.at < 15000) return;
   runtime.loopGuard = { at: Date.now(), kind: hit.kind, count: hit.count };
   log("warn", `Løkke oppdaget (${hit.kind} x${hit.count}) i ${runtime.cwd} – avbryter svaret.`);
-  runtime.working = false;
-  runtime.stopModelMetrics();
-  releaseRuntimeGpu(runtime);
+  settleTurn(runtime, "loop_guard", { changes: "cancel", ok: false });
   try { runtime.rpc("abort", {}, 15000); } catch {}
-  finishTurn(runtime);
   runtime.broadcast({
     type: "loop_guard",
     cwd: runtime.cwd,
@@ -2573,7 +3331,9 @@ function loopAbort(runtime, hit) {
     sample: hit.sample,
     canRetry: !!runtime.lastPrompt,
     prompt: runtime.lastPrompt,
-    message: "Modellen begynte å gjenta seg, så svaret ble stoppet. Prøv igjen – gjerne med en kortere beskjed.",
+    message: hit.kind === "verktøy"
+      ? "Modellen gjentok samme verktøykall uten å komme videre, så kjøringen ble stoppet. Prøv igjen med en tydeligere beskjed."
+      : "Modellen begynte å gjenta seg, så svaret ble stoppet. Prøv igjen – gjerne med en kortere beskjed.",
   });
 }
 
@@ -2628,54 +3388,235 @@ function scheduleContextDigest(runtime) {
   });
 }
 
-function compactDigest(entries) {
+function compactDigest(entries, runtime) {
+  const clean = (value, max) => String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
   const users = entries.filter((e) => e.role === "user" && (e.text || "").trim()).slice(-30);
-  const assistants = entries.filter((e) => e.role === "assistant" && (e.text || "").trim()).slice(-20);
+  const assistants = entries.filter((e) => e.role === "assistant" && (e.text || "").trim()).slice(-30);
   const files = new Set();
   for (const entry of entries) {
     const matches = String(entry.text || "").match(/[A-Za-z]:\\[^\s"']+|\/[\w./-]{6,}/g) || [];
-    for (const match of matches.slice(0, 4)) files.add(match.replace(/[.,;:]+$/, ""));
+    for (const match of matches.slice(0, 6)) files.add(match.replace(/[.,;:]+$/, ""));
   }
+  const decisions = [];
+  for (const entry of assistants) {
+    for (const sentence of String(entry.text).split(/(?<=[.!?])\s+/)) {
+      if (/\b(besluttet|valgte|bruker vi|vi går for|konkluder|avklart|bestemt)\b/i.test(sentence)) {
+        decisions.push("• " + clean(sentence, 180));
+      }
+      if (decisions.length >= 8) break;
+    }
+    if (decisions.length >= 8) break;
+  }
+  const remaining = [];
+  try {
+    const phases = runtime?.state?.todoPhases || [];
+    for (const phase of phases) {
+      for (const task of (phase.tasks || phase.items || [])) {
+        const title = task?.title || task?.text || "";
+        const status = task?.status || (task?.done ? "ferdig" : "gjenstår");
+        if (title) remaining.push(`• [${status}] ${clean(title, 140)}`);
+      }
+      if (remaining.length >= 15) break;
+    }
+  } catch { /* todos are optional */ }
+  const toolNames = [...new Set(entries.map((e) => e.toolName).filter(Boolean))].slice(-12);
   const lines = ["Kontekst fra tidligere samtale (komprimert):"];
-  if (users.length) lines.push("Mal og beskjeder:", ...users.map((e) => "• " + String(e.text).replace(/\s+/g, " ").slice(0, 200)));
-  if (assistants.length) lines.push("Siste arbeid:", ...assistants.slice(-10).map((e) => "• " + String(e.text).replace(/\s+/g, " ").slice(0, 160)));
-  if (files.size) lines.push("Filer nevnt: " + [...files].slice(0, 25).join(", "));
-  return lines.join("\n").slice(-6000);
+  if (users.length) lines.push("Mål og beskjeder:", ...users.map((e) => "• " + clean(e.text, 200)));
+  if (decisions.length) lines.push("Beslutninger:", ...decisions);
+  if (files.size) lines.push("Filer nevnt: " + [...files].slice(0, 30).join(", "));
+  if (toolNames.length) lines.push("Verktøy brukt: " + toolNames.join(", "));
+  if (remaining.length) lines.push("Gjenstående oppgaver:", ...remaining);
+  if (assistants.length) lines.push("Siste arbeid:", ...assistants.slice(-8).map((e) => "• " + clean(e.text, 160)));
+  return lines.join("\n").slice(-8000);
 }
 
+/**
+ * There is no fixed time limit for a turn any more. A cold model can spend
+ * minutes loading, prefilling a 100K-token context or reasoning before it
+ * produces its first token, and aborting it for that reason was the second
+ * half of the stuck-session problem. Instead the watchdog looks for *activity*:
+ * OMP frames, the model server's own metrics, and the inference engine's CPU
+ * time. Only when every one of those signals is quiet do we call it a hang.
+ */
 function startTurnWatchdog() {
-  const timer = setInterval(() => {
-    for (const [, runtime] of runtimes) {
-      if (!runtime.working) continue;
-      const idle = Date.now() - (runtime.lastActivityAt || runtime.lastUsed || 0);
-      if (idle < 90000) continue;
-      log("warn", `Turn uten aktivitet i ${Math.round(idle / 1000)} s — frigjør ${runtime.cwd}.`);
-      runtime.working = false;
-      if (runtime.state?.isStreaming) runtime.state.isStreaming = false;
-      try { runtime.stopModelMetrics?.(); } catch {}
-      releaseRuntimeGpu(runtime);
-      try { finishTurn(runtime); } catch {}
-      runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile, idleMs: idle });
-      runtime.broadcast({ type: "state", cwd: runtime.cwd, state: publicState(runtime.state, runtime.working) });
-      runtime.refreshState?.().catch(() => {});
-    }
-  }, 15000);
+  const timer = setInterval(() => { watchdogTick().catch(() => {}); }, 5000);
   if (timer.unref) timer.unref();
   return timer;
 }
 
-/** A turn that has produced nothing for a while must not block new prompts or switches. */
-async function clearStaleTurn(runtime, minIdleMs = 20000) {
-  if (!runtime?.working) return false;
-  const idle = Date.now() - (runtime.lastActivityAt || runtime.lastUsed || 0);
-  if (idle < minIdleMs) return false;
-  log("warn", `Rydder fastlåst tur i ${runtime.cwd} (${Math.round(idle / 1000)} s uten aktivitet).`);
-  runtime.working = false;
-  if (runtime.state) runtime.state.isStreaming = false;
-  releaseRuntimeGpu(runtime);
+async function watchdogTick() {
+  for (const runtime of runtimes.values()) {
+    const turn = runtime.turn;
+    if (!turn) continue;
+    // A pending approval/question means OMP is waiting for the user, not hung.
+    if (runtime.pendingUi?.size) {
+      if (turn.phase !== "waiting_input") noteTurnActivity(runtime, "waiting_input", "");
+      else publishTurnStatus(runtime);
+      continue;
+    }
+    if (!turn.awaitingAck && turn.phase === "tool") {
+      // A tool can legitimately run for many minutes (a build, a download).
+      noteTurnActivity(runtime, "tool");
+      continue;
+    }
+    const quiet = Date.now() - turn.lastActivityAt;
+    if (quiet < TURN_SLOW_MS) { publishTurnStatus(runtime); continue; }
+    if (turn.awaitingAck) { publishTurnStatus(runtime, { force: true }); continue; }
+    const engine = await engineActivity(runtime);
+    if (engine.busy) {
+      // The engine is demonstrably working: restart the clock instead of
+      // interrupting a model that is just slow.
+      if (quiet >= TURN_HANG_MS) {
+        turn.lastActivityAt = Date.now();
+        log("info", `Tur ${turn.token} har vært stille i ${Math.round(quiet / 1000)} s, men motoren jobber (${engine.source}). Fortsetter.`);
+      }
+      turn.engineBusy = true;
+      publishTurnStatus(runtime, { force: true });
+      continue;
+    }
+    turn.engineBusy = false;
+    if (quiet < TURN_HANG_MS) { publishTurnStatus(runtime, { force: true }); continue; }
+    log("warn", `Tur ${turn.token} henger i ${runtime.cwd}: ${Math.round(quiet / 1000)} s uten frames og motoren er ledig (fase ${turn.phase}).`);
+    const idleMs = quiet;
+    settleTurn(runtime, "hang", { changes: "cancel", ok: false });
+    runtime.broadcast({
+      type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
+      token: turn.token, idleMs, reason: "hang", autoCleared: true,
+      canRetry: !!runtime.lastPrompt, prompt: runtime.lastPrompt,
+      message: "OMP sluttet å svare. Turen er avsluttet slik at du kan prøve igjen.",
+    });
+    try { await runtime.rpc("abort", {}, 10000); } catch {}
+    runtime.refreshState?.().catch(() => {});
+  }
+}
+
+const enginePidCache = new Map();
+
+/** Which local inference server can we ask about this turn? */
+function engineOriginFor(runtime) {
+  const model = runtime.state?.model || {};
+  const base = String(model.baseUrl || "").trim();
+  if (base && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/]|$)/i.test(base)) {
+    return base.replace(/\/v1\/?$/i, "");
+  }
+  if (isLocalModel(model)) {
+    if (/ollama/i.test(String(model.provider || ""))) return CONFIG.ollamaUrl || "";
+    const resident = localModels.readResident();
+    if (resident?.origin) return resident.origin;
+  }
+  const resident = localModels.readResident();
+  if (resident?.origin) return resident.origin;
+  return "";
+}
+
+function enginePidOnPort(origin) {
+  const cached = enginePidCache.get(origin);
+  if (cached && Date.now() - cached.at < 300000) return cached.pid;
+  const pid = pidOnPort(origin);
+  enginePidCache.set(origin, { pid, at: Date.now() });
+  return pid;
+}
+
+function processCpuMs(pid) {
+  return new Promise((resolve) => {
+    const script = `(Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds`;
+    execFile("powershell", ["-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+        if (error) return resolve(null);
+        const value = parseFloat(String(stdout).trim());
+        resolve(Number.isFinite(value) ? value : null);
+      });
+  });
+}
+
+/**
+ * Is the inference engine actually working? Three independent signals, cheapest
+ * first: the server's metrics endpoint, its CPU time, and an established socket
+ * to it. Result is cached briefly because the watchdog and the prompt gate ask
+ * the same question.
+ */
+async function engineActivity(runtime) {
+  const cached = runtime.engineActivity;
+  if (cached && Date.now() - cached.at < 3000) return cached;
+  const result = { at: Date.now(), busy: false, source: "none", detail: "" };
+
+  const resident = localModels.readResident();
+  const model = runtime.state?.model;
+  const residentMatches = resident?.origin && (!model?.id || !resident.id || model.id === resident.id);
+  if (residentMatches) {
+    try {
+      const response = await fetch(resident.origin + "/metrics", { signal: AbortSignal.timeout(1500) });
+      if (response.ok) {
+        const data = await response.json();
+        const live = data?.live || {};
+        const state = String(live.state || "").toLowerCase();
+        if (state && state !== "idle" && state !== "ready") {
+          result.busy = true;
+          result.source = "metrics";
+          result.detail = state;
+        }
+      }
+    } catch { /* server without metrics */ }
+  }
+
+  if (!result.busy) {
+    const origin = engineOriginFor(runtime);
+    const pid = origin ? enginePidOnPort(origin) : null;
+    if (pid) {
+      const cpu = await processCpuMs(pid);
+      if (cpu != null) {
+        const previous = runtime.engineCpu;
+        runtime.engineCpu = { pid, cpu, at: Date.now() };
+        if (previous && previous.pid === pid && Date.now() - previous.at < 60000) {
+          const elapsed = Date.now() - previous.at;
+          const percent = elapsed > 0 ? ((cpu - previous.cpu) / elapsed) * 100 : 0;
+          if (percent > 3) {
+            result.busy = true;
+            result.source = "cpu";
+            result.detail = Math.round(percent) + "% CPU";
+          }
+        }
+      }
+    }
+  }
+  runtime.engineActivity = result;
+  return result;
+}
+
+/**
+ * A turn that produced nothing for a while must not block a new prompt. The
+ * old version used a flat 20 seconds; now silence only counts when the engine
+ * is idle too, and the wait is long enough that a cold prefill survives.
+ */
+async function clearStaleTurn(runtime, minQuietMs = TURN_SLOW_MS) {
+  if (!runtime) return false;
+  const turn = runtime.turn;
+  if (!turn) {
+    // The change tracker can outlive its turn (app closed mid-answer). Drop it
+    // instead of blocking the session with it.
+    if (turnChanges.isActive(runtime)) {
+      try { turnChanges.cancel(runtime); } catch {}
+    }
+    return false;
+  }
+  if (turn.awaitingAck || runtime.pendingUi?.size) return false;
+  const quiet = Date.now() - turn.lastActivityAt;
+  if (quiet < minQuietMs) return false;
+  const engine = await engineActivity(runtime);
+  if (engine.busy) {
+    turn.engineBusy = true;
+    turn.lastActivityAt = Date.now();
+    log("info", `Tur ${turn.token} har vært stille i ${Math.round(quiet / 1000)} s, men motoren jobber (${engine.source}).`);
+    return false;
+  }
+  log("warn", `Rydder fastlåst tur ${turn.token} i ${runtime.cwd} (${Math.round(quiet / 1000)} s uten aktivitet, fase ${turn.phase}).`);
+  const target = { idleMs: quiet };
+  settleTurn(runtime, "stale", { changes: "finish", ok: false });
+  runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
+    token: turn.token, idleMs: target.idleMs, reason: "stale", autoCleared: true,
+    canRetry: !!runtime.lastPrompt, prompt: runtime.lastPrompt });
   try { await runtime.rpc("abort", {}, 15000); } catch {}
   try { await runtime.refreshState(); } catch {}
-  runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile, idleMs: idle, autoCleared: true });
   return true;
 }
 
@@ -2691,7 +3632,7 @@ const skillActions = new Set(['catalog', 'skill-library', 'preview-skill', 'inst
 function sessionActivity(runtime) {
   if (!runtime?.ready || !runtime.sessionFile) return null;
   if (runtime.pendingUi.size) return "waiting";
-  return runtime.working ? "working" : null;
+  return runtime.turn ? "working" : null;
 }
 /* OMP shared chat management */
 const managingProjects = new Set();
@@ -2754,6 +3695,36 @@ function withTimeout(promise, ms, label) {
     timer = setTimeout(() => reject(new Error(`${label} svarte ikke innen ${Math.round(ms / 1000)} s`)), ms);
   });
   return Promise.race([promise, frist]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Wait for work that reports its own progress (model loading, GPU queue) using
+ * *inactivity* instead of a fixed deadline: a 30B model on a slow disk may
+ * legitimately take several minutes, but a preparation that stops reporting
+ * progress for two minutes is dead. The fixed 45 s limit used to kill prompts
+ * on slow machines that were still loading perfectly well.
+ */
+function withProgressTimeout(promise, progress, { idleMs = 120000, maxMs = 900000, label = "Oppgaven" } = {}) {
+  let timer;
+  const watch = new Promise((_, reject) => {
+    const started = Date.now();
+    let last = typeof progress === "function" ? progress() : 0;
+    let changedAt = started;
+    timer = setInterval(() => {
+      const now = Date.now();
+      const value = typeof progress === "function" ? progress() : 0;
+      if (value !== last) { last = value; changedAt = now; }
+      if (now - changedAt > idleMs) {
+        clearInterval(timer);
+        reject(new Error(`${label} stoppet: ingen fremdrift på ${Math.round(idleMs / 1000)} s.`));
+      } else if (now - started > maxMs) {
+        clearInterval(timer);
+        reject(new Error(`${label} tok mer enn ${Math.round(maxMs / 1000)} s.`));
+      }
+    }, 1000);
+    timer.unref?.();
+  });
+  return Promise.race([promise, watch]).finally(() => clearInterval(timer));
 }
 
 async function getRuntime(cwd, { create = true, sessionFile, chatProfile, newSession = false } = {}) {
@@ -3303,6 +4274,11 @@ function lanAddresses() {
   return networkInterfaces().map((i) => i.ip).filter(Boolean);
 }
 
+function lanAddressesOrdered() {
+  const ordered = pairingAddresses().map((entry) => entry.address);
+  return ordered.length ? ordered : lanAddresses();
+}
+
 function projects() {
   // Only folders that actually contain OMP sessions belong in the overview.
   // Valid but empty folders are still selectable through /api/folders; they are
@@ -3429,7 +4405,11 @@ function serveEvents(req, res) {
     cwd,
     sessionFile: runtime?.sessionFile || "",
     sessionId: runtime?.sessionId || "",
-    state: runtime ? publicState(runtime.state) : null,
+    version: VERSION,
+    state: runtime ? publicState(runtime.state, !!runtime.turn) : null,
+    // Reconnecting while a turn runs must show the real phase instead of a
+    // generic spinner: this is what the app falls back to after a phone slept.
+    turn: runtime ? turnInfo(runtime) : null,
     ts: Date.now(),
   });
 
@@ -3789,6 +4769,14 @@ function deleteOmpProvider(idRaw) {
 async function handle(req, res) {
   const url = new URL(req.url, "http://localhost");
   const route = `${req.method} ${url.pathname}`;
+  const peer = req.socket.remoteAddress;
+  if (!CONFIG.allowPublic && peer && !privatePeer(peer)) {
+    log("warn", `Avviste ${peer}: bridgen er begrenset til lokale nettverk.`);
+    return json(res, 403, {
+      error: "Bare lokale nettverk har tilgang til bridgen. Sett allowPublic=true i config.json hvis du virkelig vil åpne den.",
+      code: "PUBLIC_ACCESS_DENIED",
+    });
+  }
 
   // Public APK distribution (no token: the phone has none before pairing).
   if (req.method === "GET" && (url.pathname === "/apk" || url.pathname === "/apk/")) {
@@ -4083,6 +5071,30 @@ async function handle(req, res) {
       }
 
       case "GET /api/health": {
+        {
+          const omp = ompStatus();
+          return json(res, 200, {
+            ok: true,
+            version: VERSION,
+            port: CONFIG.port,
+            host: CONFIG.host,
+            allowPublic: CONFIG.allowPublic,
+            omp: {
+              ...omp,
+              // Everything a client needs to offer the guided install instead
+              // of sending the user to a terminal.
+              install: {
+                supported: true,
+                dir: ompInstallDir(),
+                target: ompBuildTarget(),
+                running: ompInstallJob?.state === "running",
+                job: ompInstallJob ? { ...ompInstallJob } : null,
+              },
+            },
+            ollamaUrl: CONFIG.ollamaUrl,
+            strataUrl: CONFIG.strataUrl,
+          });
+        }
         return json(res, 200, {
           ok: true,
           version: VERSION,
@@ -4112,7 +5124,7 @@ async function handle(req, res) {
         }
         const statusEndpoint = resident?.mode === "strata" ? "/v1/status" : resident?.mode === "router" ? "/v1/models" : null;
         const [service, ollama] = await Promise.all([managed ? check(managed.healthUrl) :
-          statusEndpoint && resident.origin ? check(resident.origin + statusEndpoint) : null, check("http://127.0.0.1:11434/api/ps")]);
+          statusEndpoint && resident.origin ? check(resident.origin + statusEndpoint) : null, check(CONFIG.ollamaUrl + "/api/ps")]);
         const loaded = ollama?.ok ? await ollama.json().catch(() => null) : null;
         const models = (loaded?.models || []).map(item => ({ name: item.name || item.model, engine: "Ollama" }));
         if (managed && service?.ok) models.push({ name: resident.name || resident.id, engine: "llama.cpp" });
@@ -4740,6 +5752,22 @@ async function handle(req, res) {
         const runtime = await getRuntime(cwd, { sessionFile: '', newSession: body.isolated === true });
         if (sessionActivity(runtime)) return json(res, 409, { error: "OMP jobber allerede i denne mappen." });
         await runtime.rpc("new_session", body.parentSession ? { parentSession: body.parentSession } : {}, 60000);
+        // A default model chosen in the apps applies to every new conversation.
+        if (CONFIG.defaultModel?.provider && CONFIG.defaultModel?.modelId) {
+          try {
+            const models = runtime.models.length ? runtime.models : (await runtime.rpc("get_available_models"))?.models || [];
+            runtime.models = models;
+            const wanted = models.find((item) => item.provider === CONFIG.defaultModel.provider && item.id === CONFIG.defaultModel.modelId);
+            if (wanted) {
+              await runtime.rpc("set_model", { provider: wanted.provider, modelId: wanted.id }, 60000);
+              await prepareChatModel(runtime, wanted, { selection: true });
+            } else {
+              log("info", `Standardmodellen ${CONFIG.defaultModel.provider}/${CONFIG.defaultModel.modelId} finnes ikke i OMP lenger.`);
+            }
+          } catch (error) {
+            log("warn", `Kunne ikke sette standardmodellen: ${error.message}`);
+          }
+        }
         const state = await runtime.refreshState();
         const file = runtime.sessionFile;
         // Wait for session file to actually exist and be readable on disk
@@ -4941,7 +5969,11 @@ async function handle(req, res) {
           state = await runtime.refreshState();
         }
         return json(res, 200, {
-          state: publicState(state),
+          // `working` comes from the bridge's own turn, not from a cached OMP
+          // snapshot: a stale isStreaming flag used to keep both clients showing
+          // a spinner long after the answer had arrived.
+          state: publicState(state, !!runtime.turn),
+          turn: turnInfo(runtime),
           chatProfile: runtime.chatProfile,
           sessionFile: runtime.sessionFile,
           request: pending.done ? null : pending.value,
@@ -4979,9 +6011,12 @@ async function handle(req, res) {
           return json(res, 200, { model: publicModel(candidate), memorySwitched: false });
         }
         const runtime = await getRuntime(cwd, { sessionFile: body.file });
-        if (runtime.working && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
-        if (runtime.working || sessionActivity(runtime) || runtime.modelPreparation || runtime.modelSelectionPending) {
-          return json(res, 409, { error: "Vent til det aktive svaret eller modellbyttet er ferdig." });
+        if (runtime.turn && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
+        if (runtime.turn || runtime.pendingUi.size || runtime.modelPreparation || runtime.modelSelectionPending) {
+          return json(res, 409, { error: runtime.turn
+            ? turnBusyMessage(runtime)
+            : "Vent til det aktive svaret eller modellbyttet er ferdig.",
+            code: "TURN_ACTIVE", turn: turnInfo(runtime) });
         }
         runtime.modelSelectionPending = true;
         const cancelSelection = () => {
@@ -5020,6 +6055,36 @@ async function handle(req, res) {
           res.off("close", cancelSelection);
           runtime.modelSelectionPending = false;
         }
+      }
+
+      case "GET /api/omp/install": {
+        let release = null;
+        if (url.searchParams.get("check") === "1") {
+          try { release = await fetchOmpRelease(); } catch (error) { release = { error: String(error?.message || error) }; }
+        }
+        return json(res, 200, {
+          ok: true,
+          omp: ompStatus(),
+          installDir: ompInstallDir(),
+          target: ompBuildTarget(),
+          running: ompInstallJob?.state === "running",
+          job: ompInstallJob,
+          release,
+          hint: OMP_INSTALL_HINT,
+        });
+      }
+
+      case "POST /api/omp/install": {
+        const body = await readBody(req).catch(() => ({}));
+        if (ompInstallJob?.state === "running") {
+          return json(res, 200, { ok: true, running: true, job: ompInstallJob });
+        }
+        const version = String(body?.version || "").trim();
+        if (version && !/^v?\d+\.\d+(\.\d+)?$/.test(version)) {
+          return json(res, 400, { ok: false, error: "Ugyldig versjon. Bruk for eksempel v19.4.0 eller la feltet stå tomt." });
+        }
+        const job = startOmpInstall({ version, force: body?.force === true });
+        return json(res, 200, { ok: true, job, installDir: job.installDir, target: ompBuildTarget() });
       }
 
       case "GET /api/omp/providers": {
@@ -5462,7 +6527,7 @@ async function handle(req, res) {
       }      case "GET /api/models/installed": {
         const models = [];
         try {
-          const resp = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(4000) });
+          const resp = await fetch(CONFIG.ollamaUrl + "/api/tags", { signal: AbortSignal.timeout(4000) });
           if (resp.ok) {
             const data = await resp.json();
             for (const m of data.models || []) {
@@ -5622,6 +6687,15 @@ async function handle(req, res) {
           const fil = String(body.file || "").split(/[\\/]/).pop() || "uten fil";
           log("info", `Melding inn: ${txt.trim().length} tegn fra appen (${fil})`);
         }
+        const omp = ompStatus();
+        if (!omp.available) {
+          return json(res, 409, {
+            error: OMP_INSTALL_HINT.text,
+            code: "OMP_MISSING",
+            hint: OMP_INSTALL_HINT,
+            omp,
+          });
+        }
         const cwd = existingDir(body.cwd);
         if (!cwd) return json(res, 400, { error: "Arbeidsmappen finnes ikke. Velg en gyldig mappe." });
         if (typeof body.text !== "string" || !body.text.trim()) return json(res, 400, { error: "Tom melding" });
@@ -5647,7 +6721,7 @@ async function handle(req, res) {
             });
           }
         }
-        let runtime = await withTimeout(getRuntime(cwd, { sessionFile: target?.file }), 20000, "OMP-runtimen");
+        let runtime = await withTimeout(getRuntime(cwd, { sessionFile: target?.file }), 180000, "OMP-runtimen");
         // Cloud models without a key would otherwise hang until the provider times out.
         {
           const localProviders = new Set(["ollama", "llama.cpp", "llamacpp", "strata", "lmstudio"]);
@@ -5667,10 +6741,18 @@ async function handle(req, res) {
           return json(res, 409, { error: `Konteksten er full (${Math.round(ctxTokens / 1000)}K av ${Math.round(ctxWindow / 1000)}K). Start en ny samtale for å fortsette.` });
         }
         if (runtime.modelSelectionPending) return json(res, 409, { error: "Vent til modellbyttet er ferdig." });
-        if (runtime.working && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
-        const activity = sessionActivity(runtime);
+        // Only a turn that is demonstrably alive may reject a new message. The
+        // old gate consulted runtime.working, OMP's cached isStreaming flag and
+        // the change tracker in three different places, and a stale value in
+        // any of them locked a session that had already finished.
+        if (runtime.turn && await clearStaleTurn(runtime)) { /* stale turn cleared */ }
+        const activity = runtime.turn ? "working" : runtime.pendingUi.size ? "waiting" : null;
         if (activity && (!body.streamingBehavior || (target && !samePath(body.file, runtime.sessionFile)))) {
-          return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
+          log("warn", `Avviste melding (409): ${turnInfo(runtime).phase}, ${Math.round((turnInfo(runtime).elapsedMs || 0) / 1000)} s`);
+          return json(res, 409, { error: runtime.pendingUi.size && !runtime.turn
+            ? "OMP venter på svar på et spørsmål. Svar eller avbryt først."
+            : turnBusyMessage(runtime),
+            code: "TURN_ACTIVE", turn: turnInfo(runtime) });
         }
         if (target && !samePath(body.file, runtime.sessionFile)) {
           const switched = await runtime.rpc("switch_session", { sessionPath: path.resolve(body.file) }, 60000);
@@ -5725,26 +6807,25 @@ async function handle(req, res) {
           await saveAttachments(runtime.cwd, body.attachments);
         }
         const images = Array.isArray(body.images) ? body.images : [];
-        let inProgress = turnChanges.isActive(runtime);
-        if (inProgress && !runtime.working && !runtime.state?.isStreaming && !runtime.pendingUi.size) {
-          // The turn tracker outlived its turn (failed abort, app restart). Drop it
-          // instead of blocking the user with "wait until the reply is finished".
-          turnChanges.cancel(runtime);
-          inProgress = false;
-        }
+        // A queued follow-up (streamingBehavior) rides on the turn that is
+        // already running; anything else opens a new turn.
+        let inProgress = !!runtime.turn;
         if (inProgress && !body.streamingBehavior) {
-          log("warn", "Avviste melding: OMP jobber fortsatt med forrige svar");
-          return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
+          log("warn", `Avviste melding (409): tur ${runtime.turn.token} er fortsatt åpen (${runtime.turn.phase})`);
+          return json(res, 409, { error: turnBusyMessage(runtime), code: "TURN_ACTIVE", turn: turnInfo(runtime) });
         }
-        if (inProgress) turnChanges.invalidate(runtime);
-        else {
+        let turnToken = null;
+        if (inProgress) {
+          turnChanges.invalidate(runtime);
+          noteTurnActivity(runtime, runtime.turn.phase);
+        } else {
           try {
             const old = runtime.sessionFile ? toAppMessages(entriesFor(runtime.sessionFile)) : [];
             turnChanges.start(runtime, runtime.cwd, old.filter(item => item.role === "user").length);
           } catch (error) { log("warn", "Endringskort: " + error.message); }
+          turnToken = beginTurn(runtime, "prompt", { prompt: String(body.text || "").slice(0, 400) });
         }
         let ack;
-        if (!inProgress) runtime.working = true;
         const cancelWait = () => { if (runtime.modelPreparation) runtime.modelPreparation.cancelled = true; };
         res.once("close", cancelWait);
         try {
@@ -5752,8 +6833,11 @@ async function handle(req, res) {
             const start = Date.now();
             // Klargjoringen kan henge hvis runtime-prosessen er dod. Da gir vi
             // heller en tydelig feil enn aa la appen staa i «Tenker» i det uendelige.
+            // Grensen er aktivitetsbasert: saa lenge modellen rapporterer
+            // fremdrift (lasting, GPU-kø, prosent) venter vi.
             try {
-              await withTimeout(prepareChatModel(runtime), 45000, "Modellklargjøringen");
+              await withProgressTimeout(prepareChatModel(runtime), () => runtime.modelPhase?.sequence || 0,
+                { idleMs: 120000, maxMs: 900000, label: "Modellklargjøringen" });
             } catch (error) {
               log("warn", `Klargjøring feilet: ${error.message} - restarter OMP`);
               try { await runtime.stop(); } catch { /* allerede stoppet */ }
@@ -5768,6 +6852,7 @@ async function handle(req, res) {
             }
             log("info", `model ready in ${Date.now() - start}ms (${runtime.state?.model?.provider || "default"})`);
             runtime.promptTiming = { started, prepared: Date.now() };
+            if (runtime.turn?.token === turnToken) noteTurnActivity(runtime, "preparing", "");
           }
           if (target && !samePath(runtime.sessionFile, target.file)) {
             throw new Error("OMP beholdt ikke den valgte samtalen. Åpne den på nytt før du sender.");
@@ -5779,27 +6864,36 @@ async function handle(req, res) {
           runtime.contextDigest = "";
           runtime.lastPrompt = String(body.text || "");
           runtime.loopText = "";
+          runtime.dupAt = 0;
+          runtime.nearDupStreak = 0;
+          runtime.toolCalls = [];
           runtime.loopGuard = null;
           runtime.lastLoopCheckAt = 0;
           ack = await runtime.rpc("prompt", { message: outbound, ...(images.length ? { images } : {}), ...(body.streamingBehavior ? { streamingBehavior: body.streamingBehavior } : {}) }, 60000);
+          // OMP has accepted the prompt: from here on its frames belong to this
+          // turn, so terminal frames are no longer treated as stragglers.
+          if (runtime.turn?.token === turnToken) {
+            runtime.turn.awaitingAck = false;
+            noteTurnActivity(runtime, "prefill", "");
+          }
           log("info", `Melding sendt til OMP etter ${Date.now() - started} ms (agentInvoked=${ack?.agentInvoked !== false})`);
           if (ack?.agentInvoked === false && !inProgress) {
-            runtime.working = false;
-            releaseRuntimeGpu(runtime);
-            turnChanges.cancel(runtime);
+            // A local slash command or a message OMP only stored: no agent turn
+            // will run, so do not leave the session marked as busy.
+            settleTurn(runtime, "not_invoked", { changes: "keep" });
           }
         } catch (error) {
-          if (!inProgress) {
-            runtime.working = false;
-            releaseRuntimeGpu(runtime);
-            turnChanges.cancel(runtime);
-          }
+          // Any failure (spawn timeout, model preparation, aborted socket) must
+          // release the turn: a locked session used to answer 409 forever.
+          settleTurn(runtime, "prompt_failed", { changes: "cancel", ok: false });
           throw error;
         } finally {
           res.off("close", cancelWait);
         }
+        if (runtime.turn?.token === turnToken) { runtime.turn.awaitingAck = false; }
         runtime.lastUsed = Date.now();
-        return json(res, 200, { ok: true, ack, sessionFile: runtime.sessionFile, chatProfile: runtime.chatProfile });
+        return json(res, 200, { ok: true, ack, sessionFile: runtime.sessionFile,
+          chatProfile: runtime.chatProfile, turn: turnInfo(runtime) });
       }
 
       case "POST /api/poweroff": {
@@ -5828,18 +6922,27 @@ async function handle(req, res) {
         if (!runtime) return json(res, 409, { error: "Ingen aktiv samtale å prøve på nytt." });
         const prompt = String(body.prompt || runtime.lastPrompt || "").trim();
         if (!prompt) return json(res, 400, { error: "Fant ikke forrige melding." });
-        if (runtime.working) return json(res, 409, { error: "Vent til svaret er ferdig." });
-        runtime.working = true;
+        if (runtime.turn) {
+          if (!await clearStaleTurn(runtime)) {
+            return json(res, 409, { error: turnBusyMessage(runtime), code: "TURN_ACTIVE", turn: turnInfo(runtime) });
+          }
+        }
+        try { turnChanges.start(runtime, runtime.cwd, 0); } catch {}
         runtime.loopGuard = null;
         runtime.loopText = "";
         runtime.lastLoopCheckAt = 0;
         runtime.promptTiming = { started: Date.now(), prepared: Date.now() };
+        const token = beginTurn(runtime, "retry", { prompt });
         try {
-          await runtime.rpc("prompt", { message: prompt + "\n\n(Prøv igjen: ikke gjenta samme tekst eller resonnement; gå videre til løsningen.)" }, 60000);
-          return json(res, 200, { ok: true });
+          const ack = await runtime.rpc("prompt", { message: prompt + "\n\n(Prøv igjen: ikke gjenta samme tekst eller resonnement; gå videre til løsningen.)" }, 60000);
+          if (runtime.turn?.token === token) {
+            runtime.turn.awaitingAck = false;
+            noteTurnActivity(runtime, "prefill", "");
+          }
+          if (ack?.agentInvoked === false) settleTurn(runtime, "not_invoked", { changes: "keep" });
+          return json(res, 200, { ok: true, turn: turnInfo(runtime) });
         } catch (error) {
-          runtime.working = false;
-          releaseRuntimeGpu(runtime);
+          settleTurn(runtime, "retry_failed", { changes: "cancel", ok: false });
           return json(res, 500, { error: error.message });
         }
       }
@@ -5849,10 +6952,137 @@ async function handle(req, res) {
         const runtime = runtimes.get(runtimeKey(body.cwd || ""));
         if (!runtime) return json(res, 409, { error: "Ingen aktiv samtale i denne mappen." });
         const entries = runtime.sessionFile ? toAppMessages(entriesFor(runtime.sessionFile)) : [];
-        const digest = compactDigest(entries);
+        const digest = compactDigest(entries, runtime);
         runtime.contextDigest = digest;
         scheduleContextDigest(runtime);
         return json(res, 200, { ok: true, digest, messages: entries.length });
+      }
+
+      case "GET /api/machine/hardware": {
+        try {
+          return json(res, 200, await detectHardware());
+        } catch (error) {
+          return json(res, 500, { error: error.message });
+        }
+      }
+
+      case "GET /api/settings": {
+        return json(res, 200, {
+          ok: true,
+          version: VERSION,
+          values: {
+            port: CONFIG.port,
+            host: CONFIG.host,
+            ollamaUrl: CONFIG.ollamaUrl,
+            strataUrl: CONFIG.strataUrl,
+            reasoningLevel: CONFIG.reasoningLevel || "normal",
+            defaultModel: CONFIG.defaultModel || null,
+            approvalMode: CONFIG.approvalMode,
+            allowPublic: CONFIG.allowPublic,
+            // Read-only context so the clients can show where the bridge lives.
+            installDir: ompInstallDir(),
+            omp: ompStatus(),
+          },
+          // Only these keys can be changed from the apps; the rest (token,
+          // providers, WOL) stay in config.json on the PC.
+          editable: ["port", "host", "ollamaUrl", "strataUrl", "reasoningLevel", "defaultModel"],
+          restartRequired: [],
+        });
+      }
+
+      case "POST /api/settings": {
+        const body = await readBody(req);
+        if (!body || typeof body !== "object") return json(res, 400, { ok: false, error: "Ugyldig kropp." });
+        const allowed = new Set(["port", "host", "ollamaUrl", "strataUrl", "reasoningLevel", "defaultModel"]);
+        const unknown = Object.keys(body).filter((key) => !allowed.has(key));
+        if (unknown.length) {
+          return json(res, 400, { ok: false, error: `Kan ikke endres herfra: ${unknown.join(", ")}.` });
+        }
+        const changed = [];
+        const restartRequired = [];
+        const next = {};
+        const url = (value, label) => {
+          const text = String(value || "").trim();
+          let parsed;
+          try { parsed = new URL(text); } catch { throw new Error(`${label} må være en full adresse, for eksempel http://127.0.0.1:11434`); }
+          if (!/^https?:$/.test(parsed.protocol)) throw new Error(`${label} må starte med http:// eller https://`);
+          if (text.length > 300) throw new Error(`${label} er for lang.`);
+          return text.replace(/\/+$/, "");
+        };
+        try {
+          if ("ollamaUrl" in body) { next.ollamaUrl = url(body.ollamaUrl, "Ollama-adressen"); }
+          if ("strataUrl" in body) { next.strataUrl = url(body.strataUrl, "Strata-adressen"); }
+          if ("port" in body) {
+            const port = Number(body.port);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Porten må være et tall mellom 1 og 65535.");
+            if (port < 1024 && port !== 80 && port !== 443) throw new Error("Bruk en port over 1023 (ellers kreves administrator).");
+            next.port = port;
+          }
+          if ("host" in body) {
+            const host = String(body.host || "").trim();
+            if (!/^[A-Za-z0-9.:_-]{1,64}$/.test(host)) throw new Error("Ugyldig vertsadresse.");
+            next.host = host;
+          }
+          if ("reasoningLevel" in body) {
+            const level = String(body.reasoningLevel || "").toLowerCase();
+            if (!Object.prototype.hasOwnProperty.call(REASONING_BUDGETS, level)) throw new Error("Resonneringsnivå må være low, normal eller high.");
+            next.reasoningLevel = level;
+          }
+          if ("defaultModel" in body) {
+            const value = body.defaultModel;
+            if (value == null) next.defaultModel = null;
+            else {
+              const provider = String(value.provider || "").trim();
+              const modelId = String(value.modelId || value.id || "").trim();
+              if (!provider || !modelId) throw new Error("Standardmodellen må ha både leverandør og modell-id.");
+              if (provider.length > 100 || modelId.length > 200) throw new Error("Standardmodellen er for lang.");
+              next.defaultModel = { provider, modelId };
+            }
+          }
+        } catch (error) {
+          return json(res, 400, { ok: false, error: String(error?.message || error) });
+        }
+        for (const [key, value] of Object.entries(next)) {
+          if (JSON.stringify(CONFIG[key]) === JSON.stringify(value)) continue;
+          CONFIG[key] = value;
+          changed.push(key);
+          // The server socket is bound at start-up, so a new port or host only
+          // takes effect after a restart. Everything else applies at once.
+          if (key === "port" || key === "host") restartRequired.push(key);
+        }
+        if (changed.length) {
+          try { writeConfig(); } catch (error) {
+            return json(res, 500, { ok: false, error: `Kunne ikke lagre innstillingene: ${error.message}` });
+          }
+          log("info", `Innstillinger endret: ${changed.join(", ")}${restartRequired.length ? ` (krever omstart: ${restartRequired.join(", ")})` : ""}`);
+          if (changed.includes("reasoningLevel")) {
+            const applied = await applyReasoningLevel(CONFIG.reasoningLevel).catch(() => false);
+            for (const runtime of runtimes.values()) {
+              runtime.broadcast({ type: "reasoning", cwd: runtime.cwd, level: CONFIG.reasoningLevel, applied, budgets: REASONING_BUDGETS });
+            }
+          }
+          if (changed.some((key) => key === "ollamaUrl" || key === "strataUrl")) {
+            // Local server discovery caches the old URLs for a few seconds.
+            localCatalogExpires = 0;
+            localCatalog = null;
+          }
+          for (const runtime of runtimes.values()) {
+            runtime.broadcast({ type: "settings", cwd: runtime.cwd, changed });
+          }
+        }
+        return json(res, 200, {
+          ok: true,
+          changed,
+          restartRequired,
+          values: {
+            port: CONFIG.port,
+            host: CONFIG.host,
+            ollamaUrl: CONFIG.ollamaUrl,
+            strataUrl: CONFIG.strataUrl,
+            reasoningLevel: CONFIG.reasoningLevel || "normal",
+            defaultModel: CONFIG.defaultModel || null,
+          },
+        });
       }
 
       case "GET /api/reasoning": {
@@ -5885,6 +7115,7 @@ async function handle(req, res) {
         }
         if (runtime.modelPreparation) {
           runtime.modelPreparation.cancelled = true;
+          settleTurn(runtime, "abort_preparing", { changes: "cancel", ok: false });
           return json(res, 200, { ok: true });
         }
         // OMP cannot process `abort` while it waits for an interactive answer,
@@ -5907,18 +7138,16 @@ async function handle(req, res) {
           // Still wedged: stop the child so the next request spawns a fresh
           // OMP process instead of piling up timeouts.
           log("warn", `abort feilet for ${runtime.cwd}: ${error.message}`);
-          turnChanges.cancel(runtime);
+          settleTurn(runtime, "abort_failed", { changes: "cancel", ok: false });
           await runtime.stop();
           return json(res, 200, { ok: true, restarted: true });
         }
         // The turn is cancelled: do not let the old session lock block a model switch, even if the agent_end
-        // frame is still on its way.
-        runtime.working = false;
-        if (runtime.state?.isStreaming) runtime.state.isStreaming = false;
-        turnChanges.cancel(runtime);
-        releaseRuntimeGpu(runtime);
+        // frame is still on its way. settleTurn also bumps the token, so that
+        // late agent_end from the aborted turn is ignored as a straggler.
+        settleTurn(runtime, "abort", { changes: "cancel" });
         runtime.refreshState().catch(() => {});
-        return json(res, 200, { ok: true, localCancelled });
+        return json(res, 200, { ok: true, localCancelled, turn: turnInfo(runtime) });
       }
 
       case "POST /api/regenerate": {
@@ -5927,8 +7156,9 @@ async function handle(req, res) {
           return json(res, 400, { error: "Mangler cwd/entryId/text" });
         }
         const runtime = await getRuntime(body.cwd, { sessionFile: body.file });
-        if (runtime.working || runtime.modelSelectionPending || runtime.state?.isStreaming || runtime.pendingUi.size) {
-          return json(res, 409, { error: "Vent til det aktive svaret er ferdig." });
+        if (runtime.turn || runtime.modelSelectionPending || runtime.pendingUi.size) {
+          if (runtime.turn && await clearStaleTurn(runtime)) { /* cleared */ }
+          else return json(res, 409, { error: turnBusyMessage(runtime), code: "TURN_ACTIVE", turn: turnInfo(runtime) });
         }
         if (body.file && path.resolve(body.file) !== path.resolve(runtime.sessionFile || "")) {
           await runtime.rpc("switch_session", { sessionPath: path.resolve(body.file) }, 60000);
@@ -5940,22 +7170,23 @@ async function handle(req, res) {
         if (branch?.cancelled) return json(res, 409, { error: "OMP avbrøt branching" });
         const message = body.text || branch?.text || "";
         if (!message.trim()) return json(res, 400, { error: "Tom melding etter branching" });
-        runtime.working = true;
+        try { turnChanges.start(runtime, runtime.cwd, 0); } catch {}
+        const token = beginTurn(runtime, "regenerate", { prompt: message.slice(0, 400) });
         let ack;
         try {
           await prepareChatModel(runtime);
           ack = await runtime.rpc("prompt", { message }, 60000);
-          if (ack?.agentInvoked === false) {
-            runtime.working = false;
-            releaseRuntimeGpu(runtime);
+          if (runtime.turn?.token === token) {
+            runtime.turn.awaitingAck = false;
+            noteTurnActivity(runtime, "prefill", "");
           }
+          if (ack?.agentInvoked === false) settleTurn(runtime, "not_invoked", { changes: "keep" });
         } catch (error) {
-          runtime.working = false;
-          releaseRuntimeGpu(runtime);
+          settleTurn(runtime, "regenerate_failed", { changes: "cancel", ok: false });
           throw error;
         }
         await runtime.refreshState();
-        return json(res, 200, { ok: true, ack, sessionFile: runtime.sessionFile, branched: true });
+        return json(res, 200, { ok: true, ack, sessionFile: runtime.sessionFile, branched: true, turn: turnInfo(runtime) });
       }
 
       case "POST /api/ask": {
@@ -6027,11 +7258,16 @@ async function handle(req, res) {
       }
 
       case "GET /api/pairing": {
+        const candidates = pairingAddresses();
+        const preferred = candidates[0]?.address || "127.0.0.1";
         return json(res, 200, {
-          payload: `omp2://${lanAddresses()[0] || "127.0.0.1"}:${CONFIG.port}?token=${CONFIG.token}`,
-          hosts: lanAddresses(),
+          payload: `omp2://${preferred}:${CONFIG.port}?token=${CONFIG.token}`,
+          hosts: candidates.map((entry) => entry.address),
+          candidates,
+          hostname: os.hostname(),
           port: CONFIG.port,
           token: CONFIG.token,
+          allowPublic: CONFIG.allowPublic,
         });
       }
 
@@ -6964,6 +8200,45 @@ const server = http.createServer((req, res) => {
   });
 });
 
+/**
+ * `omp-bridge.mjs --install-omp` runs the guided installation without starting
+ * the server, so the Windows installer can offer "install OMP" as a task and
+ * print real progress in its own progress page.
+ */
+async function runOmpInstallCli() {
+  const force = process.argv.includes("--force");
+  const versionArg = process.argv.find((arg) => arg.startsWith("--version="));
+  const version = versionArg ? versionArg.split("=")[1] : "";
+  const job = startOmpInstall({ version, force });
+  let lastStage = "";
+  let lastPercent = -1;
+  const deadline = Date.now() + 3600000;
+  while (Date.now() < deadline) {
+    if (job.stage !== lastStage) {
+      lastStage = job.stage;
+      console.log(`OMP: ${job.stage}${job.version ? ` ${job.version}` : ""}`);
+    }
+    if (job.state === "running" && job.percent >= 0 && job.percent !== lastPercent) {
+      lastPercent = job.percent;
+      const mb = (n) => Math.round(n / (1024 * 1024));
+      console.log(`OMP: ${job.percent} % (${mb(job.bytes)} av ${mb(job.total)} MB)`);
+    }
+    if (job.state !== "running") break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  if (job.state === "done") {
+    if (job.alreadyInstalled) {
+      const status = ompStatus();
+      console.log(`OMP er allerede installert: ${status.exec}`);
+    } else {
+      console.log(`OMP ${job.version || ""} er installert i ${job.installDir}.`);
+    }
+    return 0;
+  }
+  console.error(`OMP-installasjonen feilet: ${job.error || "ukjent feil"}`);
+  return 1;
+}
+
 server.requestTimeout = 0;
 server.headersTimeout = 30000;
 
@@ -6971,7 +8246,24 @@ server.on("upgrade", (req, socket, head) => {
   handleWebSocket(req, socket);
 });
 
+// `--install-omp` is the installer's task mode: install OMP and exit without
+// ever listening on a port.
+if (process.argv.includes("--install-omp")) {
+  runOmpInstallCli().then((code) => process.exit(code)).catch((error) => {
+    console.error(`OMP-installasjonen feilet: ${error?.message || error}`);
+    process.exit(1);
+  });
+} else
 server.listen(CONFIG.port, CONFIG.host, () => {
+  {
+    const omp = ompStatus();
+    if (!omp.available) {
+      log("warn", `OMP mangler (${OMP_BIN_EXEC}). ${OMP_INSTALL_HINT.text}`);
+    } else {
+      log("info", `OMP: ${omp.exec}${omp.entry ? " (entry " + omp.entry + ")" : ""} [${omp.source}]`);
+    }
+    if (CONFIG.allowPublic) log("warn", "allowPublic=true: bridgen svarer offentlige adresser.");
+  }
   const hosts = lanAddresses();
   // Seed the model-server registry once, so local models can be started and
   // switched without the user hand-writing managed-servers.json.

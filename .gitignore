@@ -32,3 +32,9 @@ desktop.ini
 /windows/bridge/gotify.json
 /windows/bridge/bridge.pid
 /windows/bridge/omp-bin.txt
+/windows/bridge/bridge.log
+/windows/bridge/bridge.stdout.log
+/windows/bridge/bridge.stderr.log
+/windows/bridge/turn-changes/
+/windows/bridge/workspace-settings/
+/windows/omp/

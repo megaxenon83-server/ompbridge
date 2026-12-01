@@ -1,0 +1,296 @@
+# DEVELOPMENT_STATUS — OMP-suiten
+
+> Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
+> kilden neste sesjon trenger for å fortsette arbeidet.
+
+Sist oppdatert: 2026-12-01 (P0, guidet OMP-installasjon, UI-innstillinger og
+regresjonssuite ferdig og testet; UI-test på enhet, ren installasjon, TLS,
+maskinvareverifisering og release gjenstår)
+
+## Produktvisjon (uforhandlet)
+
+OMPBridge (Windows), OMP Desktop (Windows) og Chat OMP OMP (Android) skal være
+**universelle, brukervennlige produkter for offentlig distribusjon**. Ingenting
+skal være spesialtilpasset vår PC, våre modeller, vårt nettverk eller våre
+utviklerverktøy. Alle løsninger skal være modelluavhengige og fungere på maskiner
+med svært forskjellig ytelse. Eksisterende funksjonalitet, samtaler, prosjekter og
+brukerinnstillinger skal bevares.
+
+**Ikke publiser stabil release før kritiske tester er bestått.**
+
+## Arkitektur (fakta, verifisert)
+
+| Lag | Detalj |
+|---|---|
+| OMP Bridge | Node ESM, `windows/bridge/omp-bridge.mjs`, HTTP/SSE på port 27778 (konfigurerbar), bearer-token i `%LOCALAPPDATA%\Nimay\OMPBridge\bridge\config.json` |
+| OMP (agent) | Ekstern binær `omp.exe` (i dag 19.2.1 på PC-en, 19.4.0 er nyeste). Oppdages via `OMP_BIN`, `omp-bin.txt`, vår egen `<app>\omp\omp.exe`, PATH, npm/bun, `%LOCALAPPDATA%\omp`. `PI_CODING_AGENT_DIR` styrer agentkatalogen (testene bruker det til full isolasjon) |
+| OMP-installasjon | Offisiell byggeserver `https://build.stencil.so/api/products/omp/latest/<target>?channel=stable` → `{version, file.sha256, file.size, download}`. Bridgen laster ned, verifiserer SHA256 og legger binæren i `<app>\omp` |
+| OMP Desktop | Kotlin 1.9.24 / Compose Multiplatform 1.6.11 / JDK 17, `desktop-native/`, pakke `net.nimay.chatompomp.desktop`, egen JVM bundlet |
+| Chat OMP OMP | Kotlin/Compose, `android-native/`, pakke `net.nimay.chatompomp`, minSdk 26, targetSdk 34 |
+| Inferensmotor (Inkling) | **strata-poly.exe** (PolyStrata), OpenAI-kompatibel server på :8080. «llama.cpp» er bare OMPs provider-etikett for API-dialekten |
+| Temaer | `design/themes.json` → `design/gen-themes.py` → begge `Theme.kt` (18 paletter, målte farger) |
+
+## Gjeldende versjoner og status
+
+- Repo: `C:\Prosjekter\ompbridge-git` (branch `assistant-f0`; push med `HEAD:main`), GitHub `megaxenon83-server/ompbridge`
+- Siste **publiserte** release: **2.17.0** (Bridge 2.17.0 / Desktop 0.11.0 / Android 1.2.0)
+- **Utestet testbygg på PC-en:** Bridge 2.18.0 (uten dagens endringer), Desktop 0.12.0, Android 1.3.0. Repoet er nå **klart foran** det installerte bygget: ingen av dagens fikser er deployet ennå. Brukerens egen app vil fortsatt vise gammel oppførsel (409, manglende status) til PC-en oppdateres i oppgave 10.
+- **Ingen 2.18.0-release er publisert.** Ikke tag eller publiser før kritiske tester er grønne.
+- PC: RTX 4080, Inkling 2 Mini Q4 via strata; Ollama med gpt-oss:20b, qwen2.5:3b, qwen3.5 m.fl.; Windows 10/11 x64.
+
+## Implementert og faktisk testet
+
+### P0 — sentral `settleTurn(runtime, reason)` + `turnToken` (FERDIG, testet)
+
+Én livssyklus i `omp-bridge.mjs` (seksjonen «Turn lifecycle», ca. linje 1559):
+
+- `beginTurn(runtime, source, opts)` → tildeler monotonisk `turnToken`, åpner
+  `runtime.turn` med fasemaskin, setter `working=true`, starter metrikk-polling.
+- `settleTurn(runtime, reason, opts)` → **eneste** vei ut av en tur. Rydder
+  `working`, `state.isStreaming`, `pendingUi` (+ `ui_cancel`), metrikker,
+  GPU-lease, `promptTiming`, `modelPhase`, `clientMessageId`; avslutter eller
+  forkaster endringskortet; bumper `settledToken`; broadcaster `turn_settled` +
+  `turn_status(active:false)`. Idempotent (andre kall er stille no-op).
+- Kallpunkter: `agent_end`, `prompt_result`, `session_settled`, feilrammer
+  (`error`/`stream_stalled`/`stream_error`/`prompt_error`), `/api/abort` (alle
+  forgreninger inkl. under modellklargjøring og abort-feil→restart), `/api/retry`,
+  `/api/regenerate`, `/api/prompt` (catch + `agentInvoked=false`), løkkevakten,
+  `clearStaleTurn`, heng-vakten, `OmpRuntime.stop()`, `child exit`, `localCommand`.
+- **Forsinkede rammer:** `turnFrameIsStraggler()` forkaster turskoperte rammer når
+  ingen tur er åpen, og terminalrammer som ankommer **før** OMP har kvittert for
+  ny prompt (`awaitingAck`). Stragglere oppdaterer aldri `working`; `refreshState()`
+  kjøres likevel så `/api/state` forblir sann.
+- **409-gaten** bruker kun `runtime.turn` (+ ventende spørsmål) og svarer med hva
+  OMP faktisk gjør: «OMP skriver svaret fortsatt (12 s) …» (`code: TURN_ACTIVE`,
+  `turn`-objekt vedlagt).
+
+### P0b — aktivitetsbasert heng-deteksjon (FERDIG, testet)
+
+- Faser: `starting`, `preparing`, `loading`, `unloading`, `waiting_gpu`, `prefill`,
+  `reasoning`, `generating`, `tool`, `compacting`, `waiting_input`, `stalled`.
+- Signaler: OMP-rammer, `model_preparing`-prosent, modellserverens `/metrics`
+  (prefill/generated/tok-s), og prosess-CPU for inferensmotoren (`engineActivity()`).
+  Heng erklæres kun når alt er stille (`OMPCHAT_TURN_HANG_MS`, standard 240 s) **og**
+  motoren er påviselig ledig. «Sakte» varsles fra 45 s uten å avbryte.
+- `/api/prompt` venter på modellklargjøring med `withProgressTimeout()`: 120 s uten
+  fremdrift = feil, ellers venter den til 15 min. Det faste 45 s-limitet og det 20 s
+  runtimelimitet er fjernet.
+- Klientene viser fase + detalj (modell/prosent/tok-s/verktøy) + sekunder, gjenopptar
+  fasen fra `hello.turn`/`GET /api/state` etter gjenoppkobling, og håndterer
+  `turn_settled` som terminalramme.
+- **Rettet samtidig:** modellklargjøringens `setInterval` ble aldri avsluttet — hver
+  prompt la igjen en evig tikker som broadcastet `model_preparing` hvert 700 ms.
+
+### Guidet OMP-installasjon (FERDIG, testet mot falsk byggeserver)
+
+- `GET /api/omp/install` → status, jobb, installasjonsmappe, byggemål, valgfri
+  versjonssjekk. `POST /api/omp/install {version?, force?}` → starter jobb og svarer
+  straks; fremdrift går som `omp_install`-rammer (`resolving`/`downloading`/
+  `verifying`/`installing`/`done`/`failed`, prosent, byte, versjon).
+- Nedlasting: HTTPS fra byggeserveren, strømmet til `<dir>/.omp.download.exe`,
+  SHA256 verifiseres, atomisk rename til `<app>\omp\omp.exe`, `omp-bin.txt` skrives,
+  `refreshOmpBin()` peker bridgen på den nye filen, og `omp --version` bekrefter.
+  Feil sjekksum → jobben feiler og halvferdige filer ryddes.
+- `--install-omp [--force] [--version=vX]` er samme flyt uten server, for
+  installasjonsprogrammet (Inno-oppgave «Last ned og installer OMP», avkrysset av).
+- Begge klientene viser banner med «Installer OMP», prosentlinje, «Prøv igjen» og
+  lukking når health sier `omp.available=false`; de reagerer på `omp_install`.
+- **Installerfeil rettet:** `windows/Setup.iss` manglet `loop-guard.cjs` og
+  `provider-catalog.cjs`, som bridgen importerer — en ren installasjon ville ikke
+  startet. `[Files]` bruker nå `bridge\*.mjs` + `bridge\*.cjs`, så nye moduler
+  aldri kan glemmes. Installerbygget er verifisert (23 filer, kompilerer).
+
+### UI-innstillinger (FERDIG i bridge + begge klienter, API-testet)
+
+- `GET /api/settings` → `values` + `editable`-hviteliste, **uten token**.
+  `POST /api/settings` godtar bare `port`, `host`, `ollamaUrl`, `strataUrl`,
+  `reasoningLevel`, `defaultModel`, validerer (URL, port 1–65535 og ≥1024,
+  vertsnavn, nivå, modell-id), lagrer i config.json og svarer `changed` +
+  `restartRequired` (port/vert krever omstart, alt annet gjelder straks).
+- `defaultModel` brukes på nye samtaler (`POST /api/sessions/new` setter modellen
+  hvis den finnes i OMP), og `reasoningLevel` brukes umiddelbart.
+- Android: ny «PC-EN»-seksjon i Innstillinger (Ollama-adresse, Strata-adresse,
+  bridge-port, standardmodell, Lagre/Hent på nytt, beskjed om omstart).
+- Desktop: samme seksjon i Innstillingsdialogen.
+- Begge klientene kompilerer (`:app:compileKotlin` / `:app:compileDebugKotlin`).
+
+### Løkkevakt (uendret kode, nå med committed enhetstest)
+
+`windows/bridge/loop-guard.cjs`: eksakt blokk (3× periode ≥120 tegn), eksakt linje
+(6+ like), nesten-identisk (adskilte 200-ords blokker, ≥0,80), verktøyløkke 4×.
+**25/25 enhetstester**, inkludert «legitim kode/prosa/JSON skal ikke stoppes».
+Målt kostnad: 0,002 ms (eksakt), 0,006 ms (nesten-lik) per kall.
+
+### Konfigurasjon, sikkerhet, QR, maskinvare, installer (fra 2.17.0, uendret)
+
+- Bridgen avviser offentlige IP-er som standard (`allowPublic=false`).
+- QR/pairing: LAN foretrukket, Tailscale inkludert, alle kandidater i `/api/pairing`.
+- `GET /api/machine/hardware`: CPU/RAM/GPU, klassifisering NVIDIA/AMD/Intel/ukjent.
+  **NVIDIA fysisk verifisert; AMD/Intel og ren CPU er fortsatt ikke testet.**
+- Installer: PolyStrata opt-in, brannmur som egen oppgave, silent install laster Node.
+
+## Testresultater (faktiske, kjørt 2026-12-01)
+
+### Regresjonssuite uten modell — `node test/run-all.mjs` — **144/144 bestått**
+
+| Suite | Innhold | Resultat |
+|---|---|---|
+| `loop-guard.test.mjs` | eksakt/nesten-lik/verktøy/legitim kode/ytelse | **25/25** |
+| `api.test.mjs` | auth, health, pairing, prosjekter, samtaler, feil, innstillinger | **25/25** |
+| `omp-install.test.mjs` | sjekksumfeil, vellykket install, «allerede installert», tvunget, ugyldig versjon | **27/27** |
+| `turn.test.mjs` | 20 meldinger uten 409, abort ×2, abort før token, stragglere, feilramme, løkkevakt, heng, retry, innstillinger | **67/67** |
+
+### Ende-til-ende med ekte OMP + ekte modell — `node test/e2e-turn.mjs --messages 20` — **42/42 bestått**
+
+Isolert miljø (egen bridgkopi, egen `PI_CODING_AGENT_DIR`, egen `--session-dir`,
+egen GPU-lease-fil, `ollama/qwen2.5:3b`) — det installerte bygget ble ikke rørt.
+Målt: 20 meldinger på rad, alle 200, alle avsluttet; svartid min 2,1 s /
+median 2,5 s / maks 3,5 s; 3 avbrudd midt i generering, hver fulgt av ny melding
+som godtas og fullfører; modellbytte midt i samtalen; SSE-gjenoppkobling midt i tur
+(`hello.turn.active=true` + fase + `state.working=true`); fase-/fremdriftsrammer
+observert; **ingen falske heng-varsler**.
+
+### Bygg
+
+- Bridge: `node --check` OK, alle suiter grønne.
+- Desktop: `gradle :app:compileKotlin` OK.
+- Android: `gradle :app:compileDebugKotlin` OK (SDK på `C:\Android`).
+- Bridge-installer: `ISCC.exe Setup.iss /DBridgeVersion=2.18.0` OK, 23 filer inkl.
+  `loop-guard.cjs` og `provider-catalog.cjs`.
+
+### Ikke testet ennå
+
+- Klientenes UI visuelt/på enhet (kun kompilert): guided install-banner, fase- og
+  fremdriftslinje, PC-innstillinger.
+- Ren Windows-installasjon (Windows Sandbox/VM), brannmur/UAC, QR-paring fra ren maskin.
+- Virkelig nedlasting fra byggeserveren (280 MB) — testet med falsk server; skjer i
+  den rene installasjonen.
+- TLS med fingeravtrykk i QR og pinning.
+- AMD/Intel/ren CPU.
+
+## Kjente feil / gjenstående risiko
+
+- **Installasjonen på PC-en er eldre enn repoet** — til den oppdateres vil brukerens
+  app fortsatt vise gammel oppførsel. Dette er oppgave 10.
+- `local-models.cjs` har `MANAGED_CONFIG` hardkodet til
+  `C:\Opencode\Nimay AI control center\ornith-1.5-9b-sycl\managed-servers.json` —
+  en maskinspesifikk sti i et universelt produkt. Må gjøres konfigurerbar
+  (fallback: `~/.omp/agent/managed-servers.json`).
+- Guidet installasjon krever internett og tillit til `build.stencil.so` (samme kilde
+  som OMPs egen installasjon bruker). Uten nett feiler jobben med tydelig melding.
+- Portbytte fra appen krever at bridgen startes på nytt på PC-en (ingen
+  selv-restart ennå); klientene sier det i klartekst.
+- Desktop: syntetiske klikk treffer ikke alltid Innstillinger (PrintWindow gir av og
+  til gammel frame) — bruk `SetForegroundWindow` + tastaturnavigasjon.
+- READMEs nedlastingslenker må peke på nyeste release ved hver utgivelse.
+
+## Gjenstående oppgaver, prioritert
+
+1. ~~Sentral `settleTurn` + `turnToken`; 20 meldinger/avbrudd uten 409~~ **FERDIG**
+2. ~~Aktivitetsbasert heng-deteksjon + status/fremdrift i begge klienter~~ **FERDIG**
+3. ~~Guidet automatisk OMP-installasjon (bridge, klienter, installer)~~ **FERDIG**
+4. ~~UI-konfigurasjon: port/API-adresser/standardmodell/resonneringsnivå~~ **FERDIG**
+5. **UI-tester på enhet:** Android «Prøv igjen» etter løkkevakt, fase/fremdrift under
+   en langsom tur, guided install-banner, PC-innstillinger; Desktop
+   resonneringsvelger (Lav/Normal/Høy), statuslinje, innstillingsdialog.
+6. **Ren Windows-installasjon** uten utviklingsverktøy/OMP (Windows Sandbox eller egen
+   VM): installer → førstegangsoppsett → brannmur (UAC) → QR-paring fra Android →
+   oppdater → avinstaller → reinstaller. Dokumenter resultatet her.
+7. **Kryptert kommunikasjon:** TLS med selvsignert sertifikat ved første kjøring,
+   fingeravtrykk i QR, pinning i Android (custom TrustManager) og Desktop. HTTP kan
+   beholdes som fallback på lokal maskin, men aldri som eneste alternativ for LAN.
+8. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
+   maskinspesifikke `MANAGED_CONFIG`-stien.
+9. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
+   144 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
+   og til release-sjekklisten.
+10. **Release 2.18.0** kun når 5–9 er grønne: bygg alle artefakter, oppdater
+    README-lenker, publiser med SHA256, **deploy til PC-en** (steget som gir brukeren
+    P0-fiksen), oppdater denne filen.
+
+## Testkrav (status per 2026-12-01)
+
+| Krav | Status |
+|---|---|
+| 20 sammenhengende meldinger, ingen 409 | **Bestått** (fake + ekte OMP) |
+| Gjentatte avbrudd midt i generering, deretter ny melding | **Bestått** (3× ekte OMP, 2× fake) |
+| «Prøv igjen» etter løkkevakt: ny tur, banner borte | **Bestått i bridge**; klient-UI gjenstår (5) |
+| Modellbytte midt i samtale, deretter melding | **Bestått** (ekte OMP) |
+| Gjenoppkobling midt i tur: korrekt status, ingen dobbel tur | **Bestått** (ekte OMP) |
+| Både lokal modell og sky-API med nøkkel | Lokal: bestått. Sky: ikke testet (krever nøkkel) |
+| Løkkevakt: eksakt, nesten-lik, verktøy, legitim kode | **Bestått** (25/25) |
+| Løkkevakt: < 1 ms per kall | **Bestått** (0,002 / 0,006 ms) |
+| Guidet OMP-installasjon | **Bestått** mot falsk byggeserver (27/27) |
+| Innstillinger fra appene (validering, lagring, omstart) | **Bestått** (14 sjekker) |
+| Installasjon/oppdatering/avinstallering/reinstallering på ren maskin | **Ikke testet** |
+
+## Bygg og publisering (miljø)
+
+```powershell
+$jdk='C:\Prosjekter\Inkling\tools\jdk-17.0.20.101-hotspot'
+$env:JAVA_HOME=$jdk; $env:PATH="$jdk\bin;$env:PATH"
+$env:ANDROID_HOME='C:\Android'; $env:ANDROID_SDK_ROOT='C:\Android'   # Android-SDK ligger her
+# Desktop
+cd C:\Prosjekter\ompbridge-git\desktop-native
+& 'C:\Prosjekter\Inkling\tools\gradle-8.9\bin\gradle.bat' :app:createDistributable
+& 'C:\Prosjekter\Inkling\tools\InnoSetup6\ISCC.exe' ..\windows\DesktopSetup.iss /DDesktopVersion=<ver>
+# Bridge
+& 'C:\Prosjekter\Inkling\tools\InnoSetup6\ISCC.exe' ..\windows\Setup.iss /DBridgeVersion=<ver>
+# Android (signering)
+$env:CHATOMP_KEYSTORE='C:\Prosjekter\Inkling\release\chatomp-development.jks'
+$env:CHATOMP_KEYSTORE_PASSWORD='android'; $env:CHATOMP_KEY_ALIAS='chat-omp-dev'; $env:CHATOMP_KEY_PASSWORD='android'
+cd C:\Prosjekter\ompbridge-git\android-native
+& 'C:\Prosjekter\Inkling\tools\gradle-8.9\bin\gradle.bat' :app:assembleRelease
+```
+
+Node finnes ikke på PATH; bruk den bundlete:
+`C:\Users\<bruker>\AppData\Local\Nimay\OMPBridge\runtime\node.exe` (v24.22.3).
+
+Tester:
+
+```powershell
+$node='C:\Users\<bruker>\AppData\Local\Nimay\OMPBridge\runtime\node.exe'
+cd C:\Prosjekter\ompbridge-git\windows\bridge
+& $node test\run-all.mjs                # 144 sjekker, ca. 40 s, ingen modell nødvendig
+& $node test\run-all.mjs --e2e          # + ekte OMP + Ollama, ca. 3 min
+& $node test\e2e-turn.mjs --messages 20 # bare ende-til-ende
+```
+
+Publisering: Python-skript mot GitHub API med `GH_TOKEN` (se `CHANGELOG.md` og
+tidligere utgivelser). Push alltid `HEAD:main` (branch er `assistant-f0`).
+Artefakter per release: Bridge-Setup, Desktop-Setup, Desktop-portable ZIP,
+Android-APK, kilde-ZIP, `SHA256SUMS.txt`.
+
+## Viktige filer
+
+| Fil | Innhold |
+|---|---|
+| `windows/bridge/omp-bridge.mjs` | Alt av API, SSE, runtime-livssyklus. Turn lifecycle ca. linje 1559–1930; guidet OMP-installasjon ca. linje 240–430; heng-vakt + `engineActivity` ca. linje 3280–3430; `/api/settings` ca. linje 6570; `/api/omp/install` ca. linje 6600 |
+| `windows/bridge/test/fake-omp.mjs` | Fake `omp --mode rpc` med scenarier: fast/slow/hang/late-ack/straggler/tool/error/quiet/loop |
+| `windows/bridge/test/turn.test.mjs` | 67 protokolltester mot ekte bridge + fake OMP |
+| `windows/bridge/test/run-all.mjs` | Kjører alle suiter (bruk `--e2e` for ekte OMP) |
+| `windows/bridge/test/api.test.mjs` | Auth, health, pairing, feilhåndtering, innstillinger |
+| `windows/bridge/test/omp-install.test.mjs` | Guidet installasjon mot falsk byggeserver |
+| `windows/bridge/test/loop-guard.test.mjs` | Løkkevakt-enhetstester |
+| `windows/bridge/test/e2e-turn.mjs` | Ende-til-ende mot ekte OMP + Ollama, isolert agentkatalog |
+| `windows/bridge/loop-guard.cjs` | Ren løkkedeteksjon |
+| `windows/bridge/local-models.cjs` | GPU-lås, managed servere, cancel/unload (har maskinspesifikk `MANAGED_CONFIG`) |
+| `windows/Bridge.ps1` | Start/stopp/port/token/Node-installasjon (leser `omp-bin.txt`) |
+| `windows/Setup.iss` | Bridge-installer (Node, PolyStrata opt-in, brannmur, OMP-oppgave) |
+| `windows/DesktopSetup.iss` | Desktop-installer |
+| `android-native/.../AppViewModel.kt` | Android-tilstand, SSE, `turn_status`/`turn_settled`/`turnPhaseText`, `omp_install`, `serverSettings` |
+| `android-native/.../Screens.kt` | Chat, innstillinger (PC-seksjon), statuslinje, install-banner |
+| `desktop-native/.../ChatViewModel.kt` | Samme på Desktop |
+| `desktop-native/.../Shell.kt`, `Dialogs.kt`, `Screens.kt` | Desktop-UI |
+| `design/themes.json`, `design/gen-themes.py` | Temaer (målte farger) |
+| `THIRD-PARTY-NOTICES.md`, `README.md` | Dokumentasjon og lisenser |
+
+## Arbeidsregler for neste sesjon
+
+1. Les denne filen **først**; du trenger ikke samtalehistorikken.
+2. Kjør `node test/run-all.mjs` før du endrer turn-livssyklus, installasjon eller
+   innstillinger — det er regresjonsnettet.
+3. Ta oppgavene 5–10 i rekkefølge. Ikke hopp til release.
+4. Oppdater denne filen etter hver større milepæl, med faktiske testresultater.
+5. Ikke spesialtilpass til vår maskinvare. Ikke fjern eksisterende funksjonalitet.
+6. Ikke publiser stabil release før kritiske tester er bestått.

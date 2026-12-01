@@ -1,0 +1,16 @@
+{
+  "name": "omp-bridge",
+  "version": "2.18.0",
+  "private": true,
+  "type": "module",
+  "description": "Nimay OMP Chat Bridge — HTTP/SSE in front of the Oh My Pi (OMP) agent",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node omp-bridge.mjs",
+    "test": "node test/run-all.mjs",
+    "test:e2e": "node test/e2e-turn.mjs --messages 20"
+  }
+}

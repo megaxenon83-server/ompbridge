@@ -1,5 +1,5 @@
 #ifndef BridgeVersion
-  #define BridgeVersion "2.17.0"
+  #define BridgeVersion "2.18.0"
 #endif
 #ifndef BridgeAppId
   #define BridgeAppId "ChatOmpOmpBridge"
@@ -67,32 +67,42 @@ english.NodeFailed=Node.js could not be installed automatically. See the install
 norwegian.NodeFetching=Laster ned fra nodejs.org og kontrollerer filen.
 english.NodeFetching=Downloading from nodejs.org and verifying the file.
 
+norwegian.PolyStrataPrompt=PolyStrata er en valgfri integrasjon. Vil du at installasjonen skal tilpasse en eksisterende PolyStrata-installasjon slik at OMP kan styre den? Dette endrer filer i PolyStrata-mappen. Velg Nei for å hoppe over.
+english.PolyStrataPrompt=PolyStrata is an optional integration. Should Setup adapt an existing PolyStrata installation so OMP can control it? This modifies files in the PolyStrata folder. Choose No to skip.
+norwegian.PolyStrataSkipped=PolyStrata ble ikke tilpasset (valgfritt). Du kan kjøre dette senere med /POLYSTRATA=<mappe>.
+english.PolyStrataSkipped=PolyStrata was not adapted (optional). You can run this later with /POLYSTRATA=<folder>.
+norwegian.FirewallTask=Legg til brannmurregel for OMP Bridge (krever administrator)
+english.FirewallTask=Add a firewall rule for OMP Bridge (requires administrator)
+norwegian.InstallOmpTask=Last ned og installer Oh My Pi (OMP) - agenten appen snakker med (ca. 280 MB)
+english.InstallOmpTask=Download and install Oh My Pi (OMP) - the agent the app talks to (about 280 MB)
+norwegian.InstallOmpStatus=Installerer Oh My Pi (OMP) …
+english.InstallOmpStatus=Installing Oh My Pi (OMP) …
+norwegian.InstallOmpDone=Oh My Pi (OMP) er installert.
+english.InstallOmpDone=Oh My Pi (OMP) is installed.
+norwegian.InstallOmpFailed=Oh My Pi (OMP) kunne ikke installeres automatisk. Du kan bruke «Installer OMP» i appen senere.
+english.InstallOmpFailed=Oh My Pi (OMP) could not be installed automatically. You can use "Install OMP" in the app later.
+
 [Tasks]
 Name: "autostart"; Description: "Start OMP Bridge automatisk når jeg logger på Windows"
 Name: "startmenu"; Description: "Legg til en snarvei i Start-menyen"
+Name: "firewall"; Description: "{cm:FirewallTask}"
+Name: "installomp"; Description: "{cm:InstallOmpTask}"; Flags: unchecked
 
 [Files]
 Source: "assets\omp-desktop-mark.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Bridge.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Bridge.ps1"; Flags: dontcopy
-Source: "bridge\omp-bridge.mjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
+// Every bridge module ships, so a new .cjs/.mjs can never be forgotten here:
+// the installed bridge imports them all, and a missing one stops it from starting.
+Source: "bridge\*.mjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
+Source: "bridge\*.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
 Source: "bridge\omp-recovery.yml"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\machine-resources.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\model-catalogue.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
 Source: "bridge\machine-resources.ps1"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\omp-turn-changes.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\omp-workspace.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\local-models.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
+Source: "bridge\device-action.ps1"; DestDir: "{app}\bridge"; Flags: ignoreversion
 Source: "PolyStrata-Compat.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "PolyStrata-Compat.ps1"; Flags: dontcopy
 Source: "..\integration\polystrata\PolyStrata-main-omp-lock-fix.patch"; DestDir: "{app}\integration\polystrata"; Flags: ignoreversion
 Source: "..\integration\polystrata\PolyStrata-main-omp-lock-fix.patch"; DestName: "PolyStrata-main-omp-lock-fix.patch"; Flags: dontcopy
-Source: "bridge\workspace-extension.mjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\project-plugins.mjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\skill-catalog.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\skill-library.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\adb.cjs"; DestDir: "{app}\bridge"; Flags: ignoreversion
-Source: "bridge\device-action.ps1"; DestDir: "{app}\bridge"; Flags: ignoreversion
 Source: "bridge\skills\device-control\SKILL.md"; DestDir: "{app}\bridge\skills\device-control"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
@@ -105,7 +115,24 @@ Type: files; Name: "{app}\runtime\node.exe"
 Type: files; Name: "{app}\runtime\LICENSE"
 Type: dirifempty; Name: "{app}\runtime"
 
+[Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""New-NetFirewallRule -DisplayName 'OMP Bridge 27778' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 27778 -Profile Private,Domain -ErrorAction SilentlyContinue"""; Tasks: firewall; Check: IsInteractive; Flags: shellexec runhidden nowait
+; The guided OMP installation runs the bridge's own installer so the agent ends
+; up in the same place the app's «Installer OMP» button would put it. Optional
+; task: the download is about 280 MB.
+Filename: "{app}\runtime\node.exe"; Parameters: """{app}\bridge\omp-bridge.mjs"" --install-omp"; WorkingDir: "{app}\bridge"; StatusMsg: "{cm:InstallOmpStatus}"; Tasks: installomp; Check: CanInstallOmp; Flags: runhidden waituntilterminated
+
 [Code]
+function CanInstallOmp: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\runtime\node.exe'));
+end;
+
+function IsInteractive: Boolean;
+begin
+  Result := not WizardSilent;
+end;
+
 var
   BridgeExitCode: Integer;
   InstalledVersion, UninstallExe, BridgePort, FinishText: String;
@@ -192,18 +219,15 @@ var
 begin
   Result := '';
   if RunBridge(Script, 'CheckNode') then Exit;
-  if WizardSilent then
+  // Silent installs proceed without a prompt: the user already chose to run Setup,
+  // and Node.js is downloaded from nodejs.org with a pinned SHA-256.
+  if not WizardSilent then
   begin
-    if ExpandConstant('{param:INSTALLNODE|0}') <> '1' then
+    if MsgBox(CustomMessage('NodePrompt'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
     begin
       Result := CustomMessage('NodeRequired');
       Exit;
     end;
-  end
-  else if MsgBox(CustomMessage('NodePrompt'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then
-  begin
-    Result := CustomMessage('NodeRequired');
-    Exit;
   end;
   if IsArm64 then
   begin
@@ -275,8 +299,25 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   ExtractTemporaryFile('Bridge.ps1');
-  Result := EnsurePolyStrataCompat;
-  if Result <> '' then Exit;
+  // PolyStrata is optional: never patch a third-party installation without
+  // explicit consent (param /POLYSTRATA=<dir> or an interactive Yes).
+  if ExpandConstant('{param:POLYSTRATA|}') <> '' then
+  begin
+    Result := EnsurePolyStrataCompat;
+    if Result <> '' then Exit;
+  end
+  else if not WizardSilent then
+  begin
+    if MsgBox(CustomMessage('PolyStrataPrompt'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+    begin
+      Result := EnsurePolyStrataCompat;
+      if Result <> '' then Exit;
+    end
+    else
+      Log(CustomMessage('PolyStrataSkipped'));
+  end
+  else
+    Log(CustomMessage('PolyStrataSkipped'));
   Result := EnsureNode(ExpandConstant('{tmp}\Bridge.ps1'));
   if Result <> '' then Exit;
   if not RunBridge(ExpandConstant('{tmp}\Bridge.ps1'), 'CheckUpgradePort') then

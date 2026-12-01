@@ -279,6 +279,7 @@ class ChatViewModel {
             bridge.save(candidate)
             pairing = candidate
             bridgeVersion = health.optString("version")
+            applyOmpHealth(health)
             connected = true
             error = ""
             // Sessions must be loaded before we can auto-open the newest chat.
@@ -294,6 +295,78 @@ class ChatViewModel {
         } finally {
             connecting = false
         }
+    }
+
+    // ------------------------------------------------------------ OMP install
+
+    /** True when the PC has no OMP installation. Drives the guided install. */
+    var ompMissing by mutableStateOf(false)
+        private set
+    var ompInstall by mutableStateOf<JSONObject?>(null)
+        private set
+    var ompInstallBusy by mutableStateOf(false)
+        private set
+    var ompInstallError by mutableStateOf("")
+        private set
+
+    private fun applyOmpHealth(health: JSONObject) {
+        val omp = health.optJSONObject("omp") ?: return
+        if (!omp.has("available")) return
+        ompMissing = !omp.optBoolean("available")
+        if (!ompMissing) {
+            ompInstall = null
+            ompInstallBusy = false
+        }
+        omp.optJSONObject("install")?.optJSONObject("job")?.let { job ->
+            ompInstall = job
+            ompInstallBusy = job.optString("state") == "running"
+        }
+    }
+
+    fun installOmp() {
+        if (ompInstallBusy) return
+        ompInstallBusy = true
+        ompInstallError = ""
+        scope.launch {
+            runCatching { bridge.post("/api/omp/install", JSONObject()) }
+                .onSuccess { ompInstall = it.optJSONObject("job") ?: ompInstall }
+                .onFailure {
+                    ompInstallBusy = false
+                    ompInstallError = it.message ?: tr("Kunne ikke starte installasjonen.",
+                        "Could not start the installation.")
+                }
+        }
+    }
+
+    fun dismissOmpInstall() {
+        if (ompInstallBusy) return
+        ompMissing = false
+        ompInstall = null
+        ompInstallError = ""
+    }
+
+    /** Localised status line for the guided OMP installation. */
+    fun ompInstallLabel(): String {
+        if (ompInstallError.isNotBlank()) return ompInstallError
+        val job = ompInstall ?: return tr("OMP må installeres på PC-en.", "OMP must be installed on the PC.")
+        val stage = job.optString("stage")
+        val percent = if (job.has("percent") && !job.isNull("percent")) job.optInt("percent", -1) else -1
+        val base = when (stage) {
+            "resolving" -> tr("Finner riktig OMP-versjon …", "Looking up the right OMP version …")
+            "downloading" -> tr("Laster ned OMP", "Downloading OMP")
+            "verifying" -> tr("Sjekker nedlastingen …", "Verifying the download …")
+            "installing" -> tr("Installerer OMP …", "Installing OMP …")
+            "done" -> tr("OMP er installert.", "OMP is installed.")
+            "failed" -> job.optString("error").ifBlank { tr("Installasjonen feilet.", "The installation failed.") }
+            else -> tr("Installerer OMP …", "Installing OMP …")
+        }
+        return if (stage == "downloading" && percent >= 0) "$base $percent %" else base
+    }
+
+    fun ompInstallPercent(): Int {
+        val job = ompInstall ?: return -1
+        if (job.optString("state") != "running") return -1
+        return if (job.has("percent") && !job.isNull("percent")) job.optInt("percent", -1) else -1
     }
 
     fun forget() {
@@ -382,6 +455,60 @@ class ChatViewModel {
                 if (activeProvider.isNotBlank() && activeModelId.isNotBlank()) syncThinking(activeProvider, activeModelId)
             }.onFailure { error = it.message ?: "Kunne ikke hente modeller." }
         }
+    }
+
+    /**
+     * Settings that live on the PC: the local model-server addresses, the bridge
+     * port and the model new chats start with.
+     */
+    var serverSettings by mutableStateOf<JSONObject?>(null)
+        private set
+    var serverSettingsError by mutableStateOf("")
+        private set
+    var serverSettingsSaved by mutableStateOf("")
+        private set
+
+    fun loadServerSettings() {
+        if (!connected) return
+        scope.launch {
+            runCatching { bridge.get("/api/settings") }
+                .onSuccess {
+                    serverSettings = it.optJSONObject("values")
+                    serverSettingsError = ""
+                }
+                .onFailure { serverSettingsError = it.message ?: "" }
+        }
+    }
+
+    fun saveServerSettings(ollamaUrl: String, strataUrl: String, port: String, defaultModel: Pair<String, String>?) {
+        if (!connected) return
+        scope.launch {
+            val body = JSONObject().apply {
+                put("ollamaUrl", ollamaUrl.trim())
+                put("strataUrl", strataUrl.trim())
+                port.trim().toIntOrNull()?.let { put("port", it) }
+                if (defaultModel == null) put("defaultModel", JSONObject.NULL)
+                else put("defaultModel", JSONObject().put("provider", defaultModel.first).put("modelId", defaultModel.second))
+            }
+            runCatching { bridge.post("/api/settings", body) }
+                .onSuccess { result ->
+                    serverSettings = result.optJSONObject("values") ?: serverSettings
+                    serverSettingsError = ""
+                    val restart = result.optJSONArray("restartRequired")
+                    serverSettingsSaved = if (restart != null && restart.length() > 0) {
+                        tr("Lagret. Start OMP Bridge på nytt for at den nye porten skal gjelde.",
+                            "Saved. Restart OMP Bridge for the new port to apply.")
+                    } else {
+                        tr("Lagret.", "Saved.")
+                    }
+                }
+                .onFailure { serverSettingsError = it.message ?: tr("Kunne ikke lagre.", "Could not save.") }
+        }
+    }
+
+    fun clearServerSettingsMessage() {
+        serverSettingsError = ""
+        serverSettingsSaved = ""
     }
 
     private fun autoOpenLatest() {
@@ -560,6 +687,57 @@ class ChatViewModel {
                     if (!reasoningLoaded) { reasoningLoaded = true; loadReasoning() }
                 }
                 frame.optJSONObject("state")?.let { applyState(it) }
+                frame.optJSONObject("turn")?.let { turn ->
+                    if (turn.optBoolean("active")) {
+                        // Reconnected mid-turn: show the real phase, not a spinner.
+                        busy = true
+                        stream = stream.copy(active = true, phase = turnPhaseText(turn))
+                    }
+                }
+            }
+            "turn_status" -> {
+                if (frame.optBoolean("active")) {
+                    busy = true
+                    stream = stream.copy(active = true, phase = turnPhaseText(frame))
+                } else {
+                    busy = false
+                    stream = stream.copy(active = false, phase = "")
+                }
+            }
+            "turn_settled" -> {
+                // Every turn ends here, including stop, loop guard and hangs —
+                // paths that never produce agent_end/session_settled.
+                busy = false
+                stream = stream.copy(active = false, phase = "")
+            }
+            "omp_install" -> {
+                ompInstall = frame
+                when (frame.optString("state")) {
+                    "running" -> {
+                        ompInstallBusy = true
+                        ompMissing = true
+                        ompInstallError = ""
+                    }
+                    "done" -> {
+                        ompInstallBusy = false
+                        ompMissing = false
+                        ompInstallError = ""
+                        noticeText = tr("OMP er installert og klar til bruk.", "OMP is installed and ready.")
+                        val current = pairing
+                        if (current != null) {
+                            scope.launch {
+                                runCatching { bridge.health(current.origin, current.token) }
+                                    .onSuccess { applyOmpHealth(it) }
+                            }
+                        }
+                    }
+                    else -> {
+                        ompInstallBusy = false
+                        ompInstallError = frame.optString("error").ifBlank {
+                            tr("Installasjonen feilet.", "The installation failed.")
+                        }
+                    }
+                }
             }
             "message_start" -> {
                 val role = frame.optString("role")
@@ -723,11 +901,50 @@ class ChatViewModel {
     }
 
     private fun phaseFor(tool: String): String = when (tool) {
-        "bash" -> "Kjører Bash"
-        "read" -> "Leser filer"
-        "edit", "write", "patch" -> "Endrer kode"
-        "web_search" -> "Søker på nettet"
-        else -> "OMP arbeider"
+        "bash" -> tr("Kjører Bash", "Running Bash")
+        "read" -> tr("Leser filer", "Reading files")
+        "edit", "write", "patch" -> tr("Endrer kode", "Editing code")
+        "web_search" -> tr("Søker på nettet", "Searching the web")
+        else -> tr("OMP arbeider", "OMP is working")
+    }
+
+    /**
+     * What the model is actually doing, in the user's language. The bridge sends
+     * a phase code plus structured progress; a slow prefill on a weak machine
+     * then reads as work instead of a frozen window.
+     */
+    private fun turnPhaseText(turn: JSONObject): String {
+        val phase = turn.optString("phase")
+        val tool = turn.optString("tool")
+        val model = turn.optString("model")
+        val seconds = turn.optLong("elapsedMs", 0L) / 1000
+        val percent = if (turn.has("percent") && !turn.isNull("percent")) turn.optInt("percent", -1) else -1
+        val rate = turn.optDouble("tokPerSec", 0.0)
+        val parts = mutableListOf<String>()
+        when (phase) {
+            "starting" -> parts.add(tr("Forbereder", "Preparing"))
+            "preparing" -> parts.add(tr("Forbereder OMP", "Preparing OMP"))
+            "loading" -> parts.add(tr("Laster modellen", "Loading the model"))
+            "unloading" -> parts.add(tr("Avlaster forrige modell", "Unloading the previous model"))
+            "waiting_gpu" -> parts.add(tr("Venter på ledig GPU", "Waiting for a free GPU"))
+            "prefill" -> parts.add(tr("Leser konteksten", "Reading the context"))
+            "reasoning" -> parts.add(tr("Resonnerer", "Reasoning"))
+            "generating" -> parts.add(tr("Skriver svaret", "Writing the answer"))
+            "tool" -> parts.add(
+                if (tool.isNotBlank()) tr("Bruker ", "Using ") + tool
+                else tr("Bruker et verktøy", "Using a tool")
+            )
+            "compacting" -> parts.add(tr("Komprimerer konteksten", "Compacting the context"))
+            "waiting_input" -> parts.add(tr("Venter på svar fra deg", "Waiting for your answer"))
+            "stalled" -> parts.add(tr("Venter på motoren", "Waiting for the engine"))
+            else -> parts.add(tr("Arbeider", "Working"))
+        }
+        if ((phase == "loading" || phase == "preparing") && model.isNotBlank()) parts.add(model)
+        if (percent in 0..99) parts.add("$percent %")
+        if (rate > 0) parts.add("${rate.toInt()} tok/s")
+        if (seconds >= 5) parts.add("$seconds s")
+        if (turn.optBoolean("slow")) parts.add(tr("fortsatt i gang", "still running"))
+        return parts.joinToString(" · ")
     }
 
     // ---------------------------------------------------------------- actions

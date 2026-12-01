@@ -20,6 +20,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -460,6 +463,116 @@ fun SettingsDialog(vm: ChatViewModel, onClose: () -> Unit, onOpenTheme: () -> Un
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                     )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                Text(
+                    t("PC-EN", "THE PC"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LaunchedEffect(Unit) { vm.loadServerSettings() }
+                val settings = vm.serverSettings
+                var ollama by remember(settings) { mutableStateOf(settings?.optString("ollamaUrl") ?: "") }
+                var strata by remember(settings) { mutableStateOf(settings?.optString("strataUrl") ?: "") }
+                var bridgePort by remember(settings) {
+                    mutableStateOf(settings?.optInt("port", 0)?.takeIf { it > 0 }?.toString() ?: "")
+                }
+                var defaultProvider by remember(settings) {
+                    mutableStateOf(settings?.optJSONObject("defaultModel")?.optString("provider") ?: "")
+                }
+                var defaultModelId by remember(settings) {
+                    mutableStateOf(settings?.optJSONObject("defaultModel")?.optString("modelId") ?: "")
+                }
+                var modelMenu by remember { mutableStateOf(false) }
+                Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = ollama,
+                        onValueChange = { ollama = it },
+                        label = { Text(t("Ollama-adresse", "Ollama address")) },
+                        placeholder = { Text("http://127.0.0.1:11434") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    )
+                    OutlinedTextField(
+                        value = strata,
+                        onValueChange = { strata = it },
+                        label = { Text(t("Strata-adresse", "Strata address")) },
+                        placeholder = { Text("http://127.0.0.1:8080") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = bridgePort,
+                            onValueChange = { bridgePort = it.filter { ch -> ch.isDigit() }.take(5) },
+                            label = { Text(t("Bridge-port", "Bridge port")) },
+                            singleLine = true,
+                            modifier = Modifier.width(140.dp).padding(vertical = 3.dp),
+                        )
+                        Column(Modifier.weight(1f).padding(top = 3.dp)) {
+                            Text(t("Standardmodell", "Default model"), style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Box {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                        .clickable { if (vm.models.isEmpty()) vm.loadModels(); modelMenu = true }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        defaultModelId.ifBlank { t("Ingen", "None") },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text("▾", style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(t("Ingen", "None")) },
+                                        onClick = { defaultProvider = ""; defaultModelId = ""; modelMenu = false },
+                                    )
+                                    for (model in vm.models) {
+                                        DropdownMenuItem(
+                                            text = { Text(model.name.ifBlank { model.id }) },
+                                            onClick = {
+                                                defaultProvider = model.provider
+                                                defaultModelId = model.id
+                                                modelMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    t("Porten gjelder etter at OMP Bridge er startet på nytt på PC-en.",
+                        "The port applies after OMP Bridge is restarted on the PC."),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (vm.serverSettingsError.isNotBlank() || vm.serverSettingsSaved.isNotBlank()) {
+                    Text(
+                        vm.serverSettingsError.ifBlank { vm.serverSettingsSaved },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (vm.serverSettingsError.isNotBlank()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = {
+                        vm.clearServerSettingsMessage()
+                        vm.saveServerSettings(
+                            ollamaUrl = ollama,
+                            strataUrl = strata,
+                            port = bridgePort,
+                            defaultModel = if (defaultProvider.isNotBlank() && defaultModelId.isNotBlank())
+                                defaultProvider to defaultModelId else null,
+                        )
+                    }) { Text(t("Lagre", "Save")) }
+                    TextButton(onClick = { vm.loadServerSettings() }) { Text(t("Hent på nytt", "Reload")) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text(

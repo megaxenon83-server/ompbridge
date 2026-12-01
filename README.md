@@ -1,19 +1,21 @@
 # OMP Desktop and Chat OMP OMP
 
+> **Status:** Windows 10/11 x64 og Android 8+ er testet. macOS og Linux er ikke støttet ennå.
+> AMD/Intel-GPU-er fungerer, men er mindre testet enn NVIDIA.
 ![OMP Desktop and Chat OMP OMP connected across Windows and Android](docs/assets/omp-banner.png)
 
 Use Oh My Pi on Windows and continue the same project conversation on Android. OMP Bridge connects both clients to the projects and model configuration on your PC.
 
-[Project website](https://megaxenon83-server.github.io/ompbridge/) · [Latest release](https://github.com/megaxenon83-server/ompbridge/releases/latest) · [FAQ](docs/FAQ.md)
+[Project website](https://megaxenon83-server.github.io/ompbridge/) Â· [Latest release](https://github.com/megaxenon83-server/ompbridge/releases/latest) Â· [FAQ](docs/FAQ.md)
 
 ## Downloads
 
 | Component | What it does |
 | --- | --- |
-| [OMP Bridge 2.9.62 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.9.62/OMP-Bridge-Setup-2.9.62.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. |
-| [OMP Desktop 0.8.28 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.9.62/OMP-Desktop-Setup-0.8.28-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
-| [OMP Desktop 0.8.28 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.9.62/OMP-Desktop-0.8.28-win-x64.zip) | Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
-| [Chat OMP OMP 0.2.28 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.9.62/Chat-OMP-OMP-Android-0.2.28.apk) | Continue conversations, review edits, and manage project folders from your phone. |
+| [OMP Bridge 2.9.62 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Bridge-Setup-2.9.62.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. |
+| [OMP Desktop 0.8.28 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Desktop-Setup-0.8.28-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
+| [OMP Desktop 0.8.28 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/OMP-Desktop-0.8.28-win-x64.zip) | Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
+| [Chat OMP OMP 0.2.28 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-latest/Chat-OMP-OMP-Android-0.2.28.apk) | Continue conversations, review edits, and manage project folders from your phone. |
 
 Current Desktop and Android build sources are in [clients](clients). Bridge and the Windows installers are in [windows](windows), and the Docker relay is in [chatompompwol](chatompompwol). See the [build instructions](clients/README.md).
 
@@ -27,7 +29,7 @@ The Bridge installer runs the compatibility check before it copies files. It fin
 
 1. Install Node.js 22 or newer and [Oh My Pi](https://github.com/can1357/oh-my-pi) on Windows. Install Git to use Git tracking and review.
 2. Run the Bridge installer. New installs and upgrades use port **27778**. Upgrades preserve the pairing credential. Re-pair Android if the port changed.
-3. Extract OMP Desktop and open **Innstillinger → Tilkobling → Vis QR-kode** (Settings → Connection → Show QR code). Choose the PC address that your phone can reach.
+3. Extract OMP Desktop and open **Innstillinger â†’ Tilkobling â†’ Vis QR-kode** (Settings â†’ Connection â†’ Show QR code). Choose the PC address that your phone can reach.
 4. Install the APK, open Chat OMP OMP, and scan the code from the same trusted network or VPN.
 
 ## Conversation and resource monitoring
@@ -40,13 +42,13 @@ The Android interface fits the device width and uses the screen area available a
 
 ## Automatic startup
 
-In OMP Desktop, open **Settings → General** to enable automatic launch when you sign in to Windows. Android connects directly to Bridge, so Desktop can remain closed.
+In OMP Desktop, open **Settings â†’ General** to enable automatic launch when you sign in to Windows. Android connects directly to Bridge, so Desktop can remain closed.
 
 ## Wake-on-LAN
 
 The Wake-on-LAN button beside Settings in the Android sidebar opens controls to wake or shut down a paired PC. The encrypted QR pairing supplies the PC's MAC address and relay configuration. Install the [chatompompwol relay](chatompompwol/README.md) on a Linux host that remains online on the same LAN.
 
-In Desktop, open **Settings → Wake-on-LAN**, select the relay and show the QR code. Android imports the settings when you scan it. Several wired PCs on the same LAN can share one relay, and each automatic enrollment gets its own MAC-bound access.
+In Desktop, open **Settings â†’ Wake-on-LAN**, select the relay and show the QR code. Android imports the settings when you scan it. Several wired PCs on the same LAN can share one relay, and each automatic enrollment gets its own MAC-bound access.
 
 Shutdown and wake were confirmed from Android on a physical Windows PC. After sending the magic packet, the Android app waits for Bridge to answer and reports whether the connection returned. OMP runtime readiness is a separate check and is not displayed.
 
@@ -85,11 +87,59 @@ Shutdown and wake were confirmed from Android on a physical Windows PC. After se
 
 - Follow active conversations, continue the same thread, and share registered project folders. Create a Windows project folder from Android with the graphical folder picker.
 - Review changes with per-file added and removed line counts, diffs, and undo. Preview a local web project and share test results with Android.
-- Copy or read messages aloud using the icons below each message. Follow OMP’s live task list during a turn.
+- Copy or read messages aloud using the icons below each message. Follow OMPâ€™s live task list during a turn.
 - Manage OMP skills, tools, and MCP servers. Enable **Agent Memory**, **Project Status MD**, **Git Overview**, and **Device Control** per shared project.
 - Open **Explore skills** from Desktop Settings to preview and batch-install Markdown from pinned GitHub revisions. Paste a skills.sh link or its copied install command, preview the source, and see which skills are already installed. Choose project or global scope, review updates, roll back, and save reusable packs or a project lockfile.
 - Check ADB and confirm whether Windows can reach the phone displaying the status. Device Control can open apps, capture a screen, and send input with approval for each action.
 
-[Installation](docs/INSTALL.md) · [Project panel](docs/PROJECT-PANEL.md) · [FAQ](docs/FAQ.md) · [Security](SECURITY.md) · [Build the installer](docs/BUILDING.md)
+[Installation](docs/INSTALL.md) Â· [Project panel](docs/PROJECT-PANEL.md) Â· [FAQ](docs/FAQ.md) Â· [Security](SECURITY.md) Â· [Build the installer](docs/BUILDING.md)
 
 Use Bridge on a trusted private network or VPN. Keep the Bridge port off the public internet.
+
+## Krav
+
+- Windows 10 eller 11, x64 (ARM64 er ikke testet for Desktop)
+- Node.js 22 eller nyere – installasjonsprogrammet laster ned og verifiserer Node automatisk hvis det mangler
+- [Oh My Pi (OMP)](https://github.com/can1357/oh-my-pi) – installeres med `npm install -g @oh-my-pi/pi-coding-agent`
+  eller `bun install -g @oh-my-pi/pi-coding-agent`. OMP Bridge oppdager OMP i PATH, i `OMP_BIN`,
+  i `omp-bin.txt` ved siden av bridge, eller i vanlige npm/bun-installasjoner. Mangler OMP, svarer
+  bridgen med en tydelig melding og installasjonshint i stedet for en generisk feil.
+- Android 8.0 (API 26) eller nyere for Chat OMP OMP
+
+## Førstegangsoppsett
+
+1. Installer **OMP Bridge** (Windows). Installasjonsprogrammet oppretter `config.json` med en
+   tilfeldig token, velger port 27778, og kan legge inn en brannmurregel for private nettverk.
+2. Installer **OMP Desktop**. Den kobler seg til bridge på `127.0.0.1:27778` automatisk.
+3. Åpne **Innstillinger → Koble til Android (QR)** i Desktop, og skann koden med Chat OMP OMP.
+   QR-koden viser LAN-adressen først og Tailscale-adresse som alternativ.
+4. Modeller: bruk Ollama (anbefalt på NVIDIA/AMD), llama.cpp (CPU/Vulkan) eller en skybasert
+   leverandør med din egen API-nøkkel.
+
+## Maskinvare
+
+| Maskinvare | Anbefalt motor | Merknad |
+|---|---|---|
+| NVIDIA | Ollama (CUDA), PolyStrata for Inkling | Raskest; VRAM-overvåking støttet |
+| AMD | Ollama (ROCm der støttet), llama.cpp Vulkan | Mindre testet |
+| Intel GPU | llama.cpp Vulkan | CPU fungerer som reserve |
+| Ingen GPU | llama.cpp CPU | Tregt, men fungerer |
+
+Bridge eksponerer `GET /api/machine/hardware` med CPU, RAM, GPU-er og anbefalt motor.
+
+## Feilsøking
+
+- **«OMP mangler»**: installer Oh My Pi (se over), eller pek `OMP_BIN` til `omp.exe`.
+- **Telefonen får ikke kontakt**: sjekk at Windows-brannmuren tillater TCP 27778 på private nettverk.
+  Installasjonsprogrammet kan legge inn regelen; ellers legg den til manuelt.
+- **Porten er opptatt**: bridgen bruker 27778 som standard og kan endres i `bridge/config.json`.
+- **Ingen GPU funnet**: bridgen faller tilbake til CPU; forvent lavere hastighet.
+
+## Sikkerhet
+
+- Bridgen krever bearer-token på alle API-kall, og avviser som standard adresser utenfor private
+  nettverk (10/8, 172.16/12, 192.168/16, Tailscale 100.64/10, lokal IPv6). `allowPublic=true`
+  må settes bevisst for å svare offentlige adresser.
+- Trafikk på LAN er ukryptert HTTP i denne versjonen. Bruk den bare på nettverk du stoler på,
+  eller over Tailscale/VPN.
+- `allowBash`, godkjenningsmodus og prosjektrot settes i `bridge/config.json`.
