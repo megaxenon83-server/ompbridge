@@ -1,5 +1,5 @@
-﻿#ifndef BridgeVersion
-  #define BridgeVersion "2.16.6"
+#ifndef BridgeVersion
+  #define BridgeVersion "2.16.7"
 #endif
 #ifndef BridgeAppId
   #define BridgeAppId "ChatOmpOmpBridge"
@@ -43,22 +43,22 @@ norwegian.Remove=Avinstaller
 english.Remove=Uninstall
 norwegian.Existing=OMP Bridge %1 er installert. Denne pakken inneholder versjon %2. Innstillinger og mobilkoblinger beholdes.
 english.Existing=OMP Bridge %1 is installed. This package contains version %2. Settings and mobile pairings are kept.
-norwegian.Installed=OMP Bridge %1 er installert og kjÃ¸rer pÃ¥ port %2.
+norwegian.Installed=OMP Bridge %1 er installert og kjører på port %2.
 english.Installed=OMP Bridge %1 is installed and running on port %2.
-norwegian.Updated=OMP Bridge er oppdatert til %1 og kjÃ¸rer pÃ¥ port %2.
+norwegian.Updated=OMP Bridge er oppdatert til %1 og kjører på port %2.
 english.Updated=OMP Bridge is updated to %1 and running on port %2.
-norwegian.Repaired=OMP Bridge %1 er reparert og kjÃ¸rer pÃ¥ port %2.
+norwegian.Repaired=OMP Bridge %1 er reparert og kjører på port %2.
 english.Repaired=OMP Bridge %1 is repaired and running on port %2.
 norwegian.VerifyFailed=Programfilene ble lagt inn, men Bridge kunne ikke bekreftes. Se %1.
 english.VerifyFailed=The program files were copied, but Bridge could not be verified. See %1.
 norwegian.RemoveConfirm=Avinstallere OMP Bridge? Samtaler, innstillinger og mobilkoblinger beholdes.
 english.RemoveConfirm=Uninstall OMP Bridge? Chats, settings and mobile pairings are kept.
-norwegian.RemoveFailed=Avinstalleringen ble ikke fullfÃ¸rt.
+norwegian.RemoveFailed=Avinstalleringen ble ikke fullført.
 english.RemoveFailed=The uninstall did not complete.
 
 norwegian.NodePrompt=OMP Bridge trenger Node.js 22 eller nyere. Vil du laste ned Node.js og installere det for OMP Bridge? Dette krever ikke administrator.
 english.NodePrompt=OMP Bridge requires Node.js 22 or newer. Download and install Node.js for OMP Bridge? Administrator privileges are not required.
-norwegian.NodeRequired=OMP Bridge trenger Node.js 22 eller nyere. Velg Ja i installasjonsprogrammet for Ã¥ installere det automatisk.
+norwegian.NodeRequired=OMP Bridge trenger Node.js 22 eller nyere. Velg Ja i installasjonsprogrammet for å installere det automatisk.
 english.NodeRequired=OMP Bridge requires Node.js 22 or newer. Choose Yes in Setup to install it automatically.
 norwegian.NodeDownload=Installerer Node.js for OMP Bridge
 english.NodeDownload=Installing Node.js for OMP Bridge
@@ -68,7 +68,7 @@ norwegian.NodeFetching=Laster ned fra nodejs.org og kontrollerer filen.
 english.NodeFetching=Downloading from nodejs.org and verifying the file.
 
 [Tasks]
-Name: "autostart"; Description: "Start OMP Bridge automatisk nÃ¥r jeg logger pÃ¥ Windows"
+Name: "autostart"; Description: "Start OMP Bridge automatisk når jeg logger på Windows"
 Name: "startmenu"; Description: "Legg til en snarvei i Start-menyen"
 
 [Files]
@@ -289,7 +289,7 @@ begin
     if BridgeExitCode = 2 then
       Result := ''
     else if BridgeExitCode = 4 then
-      Result := 'En annen tjeneste svarer pÃ¥ port 27778, men avviser installasjonens token.'
+      Result := 'En annen tjeneste svarer på port 27778, men avviser installasjonens token.'
     else
       Result := 'Bridge kunne ikke stoppes trygt. Vent til aktive oppgaver er ferdige. Sjekk bridge\launcher.log hvis problemet fortsetter.';
   end;
@@ -338,5 +338,5 @@ function InitializeUninstall: Boolean;
 begin
   Result := RunBridge(ExpandConstant('{app}\Bridge.ps1'), 'Stop');
   if not Result then
-    SuppressibleMsgBox('Bridge kunne ikke stoppes. Avslutt aktive OMP-oppgaver og prÃ¸v igjen.', mbError, MB_OK, IDOK);
+    SuppressibleMsgBox('Bridge kunne ikke stoppes. Avslutt aktive OMP-oppgaver og prøv igjen.', mbError, MB_OK, IDOK);
 end;

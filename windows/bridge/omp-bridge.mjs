@@ -31,7 +31,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.16.6";
+const VERSION = "2.16.7";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -1718,6 +1718,10 @@ class OmpRuntime {
       this.startModelMetrics();
     }
     if (["error", "stream_stalled", "stream_error", "prompt_error"].includes(frame.type)) {
+      // A stalled local stream usually means a hung generation on the managed server;
+      // cancel it so the next turn is not queued behind a dead request.
+      noteLocalStall(this).catch(() => {});
+      // The engine has given up on the turn; do not keep the session locked.
       // The engine has given up on the turn; do not keep the session locked.
       this.working = false;
       this.stopModelMetrics();
@@ -2455,6 +2459,55 @@ async function prepareChatModel(runtime, model = runtime.state?.model, { selecti
 }
 
 /** A turn that stops producing frames must not lock the session forever. */
+const localStallLog = new Map();
+
+/** Cancel hung local generations after repeated stream stalls; unload after three in ten minutes. */
+async function noteLocalStall(runtime) {
+  try {
+    const resident = localModels.readResident();
+    const managed = resident ? localModels.managedForModel(resident) : null;
+    if (!managed) return;
+    const key = managed.id || managed.modelId || "local";
+    const now = Date.now();
+    const events = (localStallLog.get(key) || []).filter((at) => now - at < 10 * 60 * 1000);
+    events.push(now);
+    localStallLog.set(key, events);
+    log("warn", `Strømmstopp på ${key} (${events.length} på 10 min) – avbryter hengende forespørsel.`);
+    await localModels.cancelManaged(managed);
+    if (events.length >= 3) {
+      localStallLog.set(key, []);
+      await localModels.unloadManagedModel(managed);
+      runtime?.broadcast?.({
+        type: "notice",
+        message: "Modellen låste seg gjentatte ganger. Serveren er lastet ut – neste melding laster den på nytt.",
+      });
+    }
+  } catch (error) {
+    log("debug", `noteLocalStall: ${error.message}`);
+  }
+}
+
+/** Requests the server still runs while no turn is active are orphans from a stalled stream. */
+async function cancelOrphanRequests() {
+  const servers = localModels.loadManagedServers();
+  for (const server of servers) {
+    if (!server || !server.port) continue;
+    try {
+      const status = await (await fetch(`http://127.0.0.1:${server.port}/v1/status`, { signal: AbortSignal.timeout(3000) })).json();
+      const inFlight = Number(status?.activity?.in_flight || 0);
+      if (inFlight <= 0) continue;
+      const activeTurn = [...runtimes.values()].some((runtime) => runtime.working || runtime.state?.isStreaming);
+      if (activeTurn) continue;
+      log("warn", `Avbryter ${inFlight} hengende forespørsel(er) på ${server.id || server.modelId} (ingen aktiv tur).`);
+      await localModels.cancelManaged(server);
+    } catch {}
+  }
+}
+
+function startOrphanGuard() {
+  const timer = setInterval(() => { cancelOrphanRequests().catch(() => {}); }, 30000);
+  timer.unref?.();
+}
 function startTurnWatchdog() {
   const timer = setInterval(() => {
     for (const [, runtime] of runtimes) {
@@ -6731,7 +6784,7 @@ server.listen(CONFIG.port, CONFIG.host, () => {
   // switched without the user hand-writing managed-servers.json.
   try { localModels.ensureDefaultServers()
   localModels.startGpuWatchdog?.((level, message) => log(level, message))
-  startTurnWatchdog(); } catch (error) { log("warn", "server registry: " + error.message); }
+  startTurnWatchdog(); startOrphanGuard(); } catch (error) { log("warn", "server registry: " + error.message); }
   // PID file so the installer can stop exactly this bridge on upgrade/uninstall
   // (paths may be short 8.3 forms, which makes command-line matching unreliable).
   try {

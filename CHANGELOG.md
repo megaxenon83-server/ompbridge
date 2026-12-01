@@ -1,3 +1,15 @@
+## Bridge 2.16.7 / Desktop 0.10.4 / Android 1.1.4 — modellen låser seg ikke lenger
+
+- **Rotårsak funnet i loggen:** strata-serveren hadde hengende forespørsler (`in_flight: 2`) som
+  blokkerte den ene tjenerslotten. OMP sine strømmer stoppet etter 5 min («OpenAI responses stream
+  stalled»), ble automatisk forsøkt på nytt, og nye forespørsler ble stående i kø — derfor sluttet
+  Inkling å svare.
+- **Fiks 1:** bridge avbryter hengende forespørsler på en managed server naar ingen tur er aktiv
+  (sjekk hvert 30. sekund, via `/v1/status` + `/v1/cancel`). Verifisert i loggen: «Avbryter 2
+  hengende forespørsel(er) på inkling (ingen aktiv tur)».
+- **Fiks 2:** strømstopp på en lokal modell avbryter den hengende genereringen umiddelbart, og
+  etter tre stopp på ti minutter lastes modellen ut slik at neste melding starter rent.
+- Verifisert: modellen svarer normalt etter avbrytelse (svar på 0,4 s via strata).
 ## Bridge 2.16.6 / Desktop 0.10.4 / Android 1.1.4 — kopier-ikon og tid paa Desktop
 
 - Desktop: kopier-ikon (hake ved trykk) og klokkeslett under assistentmeldinger, samme som Android.
