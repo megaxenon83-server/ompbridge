@@ -259,13 +259,28 @@ observert; **ingen falske heng-varsler**.
 
 | Produkt | Bygg | Verifisert |
 |---|---|---|
-| Bridge | 2.18.0 (installer bygget 15:19) | `omp-bridge.mjs` SHA256 `B5B9A3C1…` lik repoet; `tls.cjs` på plass; `/api/pairing` sier `tls=true`, `httpsPort=27779`; HTTPS svarer 200 og sertifikatets fingeravtrykk er identisk med QR-ens |
-| Desktop | 0.14.0 (installer bygget 15:19) | installert `app-<hash>.jar` har samme SHA256 som det bygde; `%LOCALAPPDATA%\OMPDesktop\settings.json` (paring, tema) urørt |
+| Bridge | 2.18.0 (installer bygget 15:31) | **alle 15 bridge-moduler har samme SHA256 som repoet** (sjekket etter siste install); `tls.cjs` + `hardware.cjs` på plass; `/api/pairing` sier `tls=true`, `httpsPort=27779`; HTTPS svarer 200 og sertifikatets fingeravtrykk er identisk med QR-ens |
+| Desktop | 0.14.0 (installer bygget 15:39) | installert `app-f4331f9c….jar` har samme SHA256 som det bygde; `%LOCALAPPDATA%\OMPDesktop\settings.json` (paring, tema) urørt; paret over `https://127.0.0.1:27779` med pinnet sertifikat |
 | Android | 1.3.0 (versionCode 70) | `assembleDebug` → `adb install -r` (data bevart), ny APK med TLS-pinning |
 
 Installasjonene bruker Inno Setups oppgraderingsflyt: config, samtaler, prosjekter og
 innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
 `%LOCALAPPDATA%\Nimay\OMPBridge-backup-*.zip` (18 kildefiler + config).
+
+**Erfaring fra oppgraderingen:** en stille Desktop-installasjon avbrytes (exit 5) hvis
+appen kjører, selv om `CloseApplications=yes` står i scriptet. Stopp appen først i
+release-skriptet, ellers installeres ikke den nye `app-<hash>.jar`.
+
+### Testisolering (funnet og rettet)
+
+Testene skrev først samtalene sine inn i **brukerens ekte** session-mappe, fordi
+`turn.test.mjs` ikke satte `sessionDir`. Etter en kjøring dukket det opp
+«Fake samtale»-oppføringer i den virkelige samtalelisten. Alle testfixturer setter nå
+`sessionDir` og `projectsFile` til sin egen temp-mappe, og de fem lekkede
+testsesjonene er flyttet ut av `~/.omp/agent/sessions` til
+`%TEMP%\ompbridge-test-sessions-cleanup` (brukerens 110 ekte samtaler er urørt).
+Verifisert: en full suite-kjøring etterpå lager **null** nye mapper i den ekte
+session-mappen.
 
 ### Ikke testet ennå
 

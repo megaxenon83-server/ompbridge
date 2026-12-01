@@ -95,6 +95,9 @@ const ORIGIN = `http://127.0.0.1:${PORT}`;
 fs.writeFileSync(path.join(bridgeDir, "config.json"), JSON.stringify({
   port: PORT, host: "127.0.0.1", token: TOKEN, approvalMode: "yolo",
   allowPublic: false, allowBash: false, projectRoots: [projectDir],
+  // A test must never write sessions or project metadata into the real profile.
+  sessionDir: path.join(root, "sessions"),
+  projectsFile: path.join(root, "projects.json"),
   ollamaUrl: "http://127.0.0.1:9", strataUrl: "http://127.0.0.1:9",
 }, null, 2));
 

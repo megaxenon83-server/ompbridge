@@ -66,6 +66,9 @@ fs.writeFileSync(path.join(bridgeDir, "config.json"), JSON.stringify({
   allowPublic: false,
   allowBash: false,
   projectRoots: [projectDir],
+  // A test must never write sessions or project metadata into the real profile.
+  sessionDir: path.join(root, "sessions"),
+  projectsFile: path.join(root, "projects.json"),
   ollamaUrl: "http://127.0.0.1:9",
   strataUrl: "http://127.0.0.1:9",
   // The fake OMP reports a cloud model; it needs a saved provider entry or the

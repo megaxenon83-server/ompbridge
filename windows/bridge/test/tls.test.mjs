@@ -84,6 +84,9 @@ fs.writeFileSync(path.join(bridgeDir, "config.json"), JSON.stringify({
   port: PORT, host: "127.0.0.1", token: TOKEN, approvalMode: "yolo",
   allowPublic: false, allowBash: false,
   ollamaUrl: "http://127.0.0.1:9", strataUrl: "http://127.0.0.1:9",
+  // Keep everything the bridge writes inside the test folder.
+  sessionDir: path.join(root, "sessions"),
+  projectsFile: path.join(root, "projects.json"),
 }, null, 2));
 const env = {
   ...process.env,
