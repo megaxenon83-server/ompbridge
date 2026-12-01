@@ -1,6 +1,7 @@
 ﻿param(
     [ValidateSet('Start','Stop','CheckUpgradePort','MigratePort','Verify','CheckNode','InstallNode')][string]$Action = 'Start',
     [string]$InstallDir = $PSScriptRoot,
+    [int]$Port = 0,
     [string]$ExpectedVersion,
     [string]$StatusFile
 )
@@ -76,8 +77,10 @@ try {
         $bytes = New-Object byte[] 32
         $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        # -Port lets a first run pick a free port when 27778 is already taken;
+        # without it the historical default is used.
         $config = @{
-            port = 27778
+            port = $(if ($Port -gt 0) { $Port } else { 27778 })
             host = '0.0.0.0'
             token = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
             approvalMode = 'always-ask'

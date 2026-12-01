@@ -1,0 +1,40 @@
+name: Bridge tests
+
+# Runs the bridge's own regression suite on a clean Windows runner: no model, no
+# GPU, no OMP installation. This is the safety net for the session-locking bug,
+# the guided OMP installer, TLS and the packaging.
+on:
+  push:
+    branches: [main, assistant-f0]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The packaging test compiles the real installer, so Inno Setup must exist.
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Run the bridge test suite
+        working-directory: windows/bridge
+        run: node test/run-all.mjs
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-test-artifacts
+          path: |
+            windows/bridge/bridge.log
+            %TEMP%/ompbridge-*
+          if-no-files-found: ignore
+          retention-days: 7

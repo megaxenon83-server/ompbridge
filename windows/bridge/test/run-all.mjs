@@ -17,10 +17,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const withE2e = process.argv.includes("--e2e");
 
 const suites = [
+  ["hardware.test.mjs", "Maskinvareklassifisering (NVIDIA/AMD/Intel/CPU)"],
   ["loop-guard.test.mjs", "Løkkevakt (enhet)"],
   ["api.test.mjs", "HTTP-flate (auth, health, pairing)"],
   ["tls.test.mjs", "TLS og sertifikat-pinning"],
   ["omp-install.test.mjs", "Guidet OMP-installasjon"],
+  ["package.test.mjs", "Installasjonsprogrammet (pakkeliste)"],
+  ["first-run.test.mjs", "Førstegangsoppsett på ren maskin"],
   ["turn.test.mjs", "Tur-livssyklus (protokoll)"],
 ];
 if (withE2e) suites.push(["e2e-turn.mjs", "Ende-til-ende med ekte OMP", ["--messages", "20"]]);

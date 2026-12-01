@@ -25,6 +25,7 @@ import { spawn, exec, execFile, execFileSync, execSync } from "node:child_proces
 import { fileURLToPath } from "node:url";
 
 import loopGuard from "./loop-guard.cjs";
+import hardware from "./hardware.cjs";
 import tlsModule from "./tls.cjs";
 import turnModule from "./omp-turn-changes.cjs";
 import workspaceModule from "./omp-workspace.cjs";
@@ -3247,13 +3248,7 @@ async function cancelOrphanRequests() {
 
 let hardwareCache = null;
 
-function classifyGpu(name) {
-  const value = String(name || "").toLowerCase();
-  if (/nvidia|geforce|quadro|tesla|rtx/.test(value)) return "nvidia";
-  if (/amd|radeon|instinct|ati /.test(value)) return "amd";
-  if (/intel|iris|uhd graphics|arc /.test(value)) return "intel";
-  return "unknown";
-}
+const classifyGpu = (name) => hardware.classifyGpu(name);
 
 async function detectHardware() {
   if (hardwareCache && Date.now() - hardwareCache.at < 60000) return hardwareCache.value;
@@ -3292,20 +3287,15 @@ async function detectHardware() {
       gpus.push({ vendor: "nvidia", name, vramMiB: Number(memory) || null, driver: null });
     }
   } catch { /* nvidia-smi is optional */ }
-  const vendors = new Set(gpus.map((gpu) => gpu.vendor));
+  // Virtual/remote adapters cannot run models, so they neither count as a GPU
+  // nor influence the engine recommendation.
+  const usable = hardware.usableGpus(gpus);
+  const vendors = new Set(usable.map((gpu) => gpu.vendor));
   const cpu = os.cpus()?.[0]?.model || "ukjent CPU";
   const ramGb = Math.round(os.totalmem() / (1024 ** 3) * 10) / 10;
-  let recommended;
-  if (vendors.has("nvidia")) {
-    recommended = { engine: "ollama", alternatives: ["strata", "llama.cpp"], reason: "NVIDIA-GPU funnet: Ollama gir CUDA-akselerasjon; PolyStrata kan brukes for Inkling." };
-  } else if (vendors.has("amd")) {
-    recommended = { engine: "ollama", alternatives: ["llama.cpp"], reason: "AMD-GPU funnet: Ollama bruker ROCm der det er støttet; llama.cpp Vulkan er reserve." };
-  } else if (vendors.has("intel")) {
-    recommended = { engine: "llama.cpp", alternatives: ["ollama"], reason: "Intel-GPU funnet: llama.cpp Vulkan anbefales; CPU fungerer uten GPU." };
-  } else {
-    recommended = { engine: "llama.cpp", alternatives: ["ollama"], reason: "Ingen dedikert GPU funnet: llama.cpp med CPU (eller Vulkan hvis tilgjengelig) anbefales." };
-  }
-  const value = { os: process.platform, arch: process.arch, cpu, cores: os.cpus()?.length || null, ramGb, gpus, vendors: [...vendors], recommended, at: Date.now() };
+  const recommended = hardware.recommendEngine([...vendors]);
+  const value = { os: process.platform, arch: process.arch, cpu, cores: os.cpus()?.length || null, ramGb,
+    gpus: usable, ignoredGpus: gpus.length - usable.length, vendors: [...vendors], recommended, at: Date.now() };
   hardwareCache = { at: Date.now(), value };
   return value;
 }

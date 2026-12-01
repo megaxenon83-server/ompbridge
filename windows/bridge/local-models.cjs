@@ -10,7 +10,20 @@ const os = require('node:os');
 
 const exec = promisify(execFile);
 const engines = { ollama: 'Ollama', llama: 'llama.cpp', strata: 'Strata' };
-const MANAGED_CONFIG = 'C:\\Opencode\\Nimay AI control center\\ornith-1.5-9b-sycl\\managed-servers.json';
+// Where the list of managed model servers lives. The portable location under
+// ~/.omp/agent is the supported one; the legacy absolute path only remains as a
+// read-only fallback for machines that predate it, so nothing here depends on
+// one developer's folder layout.
+const LEGACY_MANAGED_CONFIG = 'C:\\Opencode\\Nimay AI control center\\ornith-1.5-9b-sycl\\managed-servers.json';
+function managedConfigPath() {
+  if (process.env.OMP_DESKTOP_MANAGED_SERVERS) return process.env.OMP_DESKTOP_MANAGED_SERVERS;
+  const portable = path.join(os.homedir(), '.omp', 'agent', 'managed-servers.json');
+  if (fs.existsSync(portable)) return portable;
+  const local = path.join(__dirname, 'managed-servers.json');
+  if (fs.existsSync(local)) return local;
+  if (fs.existsSync(LEGACY_MANAGED_CONFIG)) return LEGACY_MANAGED_CONFIG;
+  return portable;
+}
 const residenceFile = process.env.OMP_GPU_STATE_FILE || path.join(os.homedir(), '.omp', 'agent', 'desktop-gpu.json');
 const pipeKey = createHash('sha256').update(residenceFile.toLowerCase()).digest('hex').slice(0, 16);
 
@@ -125,8 +138,7 @@ let serversCache;
 let serversStamp = "";
 function loadManagedServers() {
   try {
-    const portable = path.join(os.homedir(), '.omp', 'agent', 'managed-servers.json');
-    const file = process.env.OMP_DESKTOP_MANAGED_SERVERS || (fs.existsSync(portable) ? portable : MANAGED_CONFIG);
+    const file = managedConfigPath();
     // This file is parsed once per model in the model list and on every state
     // broadcast; cache it and only re-read when it actually changed.
     const stat = fs.statSync(file, { throwIfNoEntry: false });
@@ -183,7 +195,7 @@ function findInklingScript() {
 
 /** Creates a starter managed-servers.json the first time; never overwrites the user's file. */
 function ensureDefaultServers() {
-  const file = path.join(os.homedir(), '.omp', 'agent', 'managed-servers.json');
+  const file = managedConfigPath();
   try {
     if (fs.existsSync(file)) {
       const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));

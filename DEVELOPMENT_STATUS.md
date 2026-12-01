@@ -3,9 +3,10 @@
 > Oppdater denne filen **før** kontekstvinduet blir fullt. Den er den eneste
 > kilden neste sesjon trenger for å fortsette arbeidet.
 
-Sist oppdatert: 2026-12-01 (P0 + TLS med pinning ferdig og testet; Bridge, Desktop og
-Android er oppdatert til samsvarende, hash-verifiserte testbygg på PC-en. Ren
-Windows-installasjon, universell maskinvareverifisering og release gjenstår)
+Sist oppdatert: 2026-12-01 (P0, TLS med pinning, førstehåndsoppsett på ren maskin,
+pakke- og maskinvareverifisering og CI er ferdig og testet. Bridge, Desktop og Android
+kjører samsvarende, hash-verifiserte testbygg. Fysisk AMD/Intel-test, full
+ren-maskin-installasjon med UAC/brannmur og release gjenstår)
 
 ## Produktvisjon (uforhandlet)
 
@@ -171,6 +172,32 @@ samt `adb` mot emulatoren.
   forbindelsen avvises — testet.
 - Brannmurregelen i installasjonsprogrammet dekker nå **27778-27779**.
 
+### Ren maskin, pakking og universell maskinvare (testet der det er mulig uten admin)
+
+- `test/first-run.test.mjs` starter bridgen **gjennom `Bridge.ps1`** i en fersk
+  mappe med tom profil og uten OMP: launcher-en lager `config.json` med 32-byte
+  token og valgt port (`-Port` er nytt, for maskiner der 27778 er opptatt),
+  bridgen lager TLS-sertifikat, svarer på HTTP og HTTPS, publiserer QR-payload med
+  fingeravtrykk, og `Bridge.ps1 -Action Stop` stopper den rent. 20/20 sjekker.
+- `test/package.test.mjs` kompilerer det ekte Inno-oppsettet og sammenligner
+  filnavnene med **hver lokal import** i `omp-bridge.mjs`. Det er testen som
+  fanger feilen som ville stoppet en ren installasjon (2.18.0-testbygget manglet
+  `loop-guard.cjs` og `provider-catalog.cjs`), og den avviser config.json,
+  private nøkler og testfiler i pakken. 15/15 sjekker.
+- `test/hardware.test.mjs` pinner leverandørgjenkjenningen og anbefalt motor for
+  20 ekte kortnavn fra NVIDIA, AMD, Intel, hybrid-laptops og virtuelle adaptere.
+  Virtuelle skjermkort filtreres bort før anbefalingen. 35/35 sjekker.
+- `local-models.cjs` er ikke lenger avhengig av utviklerens absolutte sti:
+  rekkefølgen er `OMP_DESKTOP_MANAGED_SERVERS`, `~/.omp/agent/managed-servers.json`,
+  `<bridge>/managed-servers.json`, og den gamle stien bare hvis den finnes.
+- `.github/workflows/bridge-tests.yml` kjører hele suiten på `windows-latest`
+  med Node 22 og Inno Setup installert.
+
+**Ikke mulig å utføre her:** selve Windows-installasjonen med UAC/brannmur og
+avinstallering krever en VM eller Windows Sandbox med administrator; maskinen
+nekter å starte det uten heving. Fysisk AMD- og Intel-maskin finnes ikke i denne
+sesjonen (klassifiseringen er testet på navn, ikke på silisium).
+
 ### Løkkevakt (uendret kode, nå med committed enhetstest)
 
 `windows/bridge/loop-guard.cjs`: eksakt blokk (3× periode ≥120 tegn), eksakt linje
@@ -188,7 +215,7 @@ Målt kostnad: 0,002 ms (eksakt), 0,006 ms (nesten-lik) per kall.
 
 ## Testresultater (faktiske, kjørt 2026-12-01)
 
-### Regresjonssuite uten modell — `node test/run-all.mjs` — **173/173 bestått**
+### Regresjonssuite uten modell — `node test/run-all.mjs` — **243/243 bestått**
 
 | Suite | Innhold | Resultat |
 |---|---|---|
@@ -197,6 +224,9 @@ Målt kostnad: 0,002 ms (eksakt), 0,006 ms (nesten-lik) per kall.
 | `tls.test.mjs` | sertifikat uten avhengigheter, gjenbruk, HTTPS, QR-fingeravtrykk, avvisning uten pin | **23/23** |
 | `omp-install.test.mjs` | sjekksumfeil, vellykket install, «allerede installert», tvunget, ugyldig versjon | **27/27** |
 | `turn.test.mjs` | 20 meldinger uten 409, abort ×2, abort før token, stragglere, abort-ekko (Stopp → ny melding), feilramme, løkkevakt, heng, retry, innstillinger | **73/73** |
+| `hardware.test.mjs` | 20 kortnavn, anbefalt motor, hybridmaskiner, virtuelle adaptere | **35/35** |
+| `package.test.mjs` | installasjonsprogrammets filiste mot alle importer | **15/15** |
+| `first-run.test.mjs` | ren maskin: config/token, TLS, QR, start og stopp via Bridge.ps1 | **20/20** |
 
 ### Ende-til-ende med ekte OMP + ekte modell — `node test/e2e-turn.mjs --messages 20` — **42/42 bestått**
 
@@ -247,6 +277,9 @@ innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
   `C:\Opencode\Nimay AI control center\ornith-1.5-9b-sycl\managed-servers.json` —
   en maskinspesifikk sti i et universelt produkt. Må gjøres konfigurerbar
   (fallback: `~/.omp/agent/managed-servers.json`).
+- Den medfølgende `innoextract` (1.9) klarer ikke Inno Setup 6.7-formatet, så
+  pakkelisten verifiseres ved å kompilere `Setup.iss` og lese filnavnene derfra i
+  stedet. Vil man pakke ut selve .exe-en, må innoextract oppgraderes.
 - Desktop-oppgraderinger etterlater gamle `app-<hash>.jar` i installasjonsmappen
   (Inno fjerner ikke omdøpte jar-filer); launcher-en bruker bare den i `.cfg`, men
   mappen vokser. Bør ryddes med `[InstallDelete]`.
@@ -277,8 +310,8 @@ innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
 9. **Universell maskinvare:** verifiser AMD/Intel/CPU-deteksjon; fjern den
    maskinspesifikke `MANAGED_CONFIG`-stien.
 10. **Automatiserte regresjonstester:** grunnmuren er ferdig (`test/run-all.mjs`,
-    173 sjekker + e2e med `--e2e`). Gjenstår: koble suiten til CI (`.github/workflows`)
-    og til release-sjekklisten.
+    243 sjekker + e2e med `--e2e`) og CI (`.github/workflows/bridge-tests.yml`).
+    Gjenstår bare å knytte suiten til release-sjekklisten.
 11. **Release 2.18.0** kun når 8–10 er grønne: bygg alle artefakter, oppdater
     README-lenker, publiser med SHA256, oppdater denne filen. (Bridge, Desktop og
     Android er allerede oppdatert på PC-en med de byggene som skal utgis.)
@@ -327,7 +360,7 @@ Tester:
 ```powershell
 $node='C:\Users\<bruker>\AppData\Local\Nimay\OMPBridge\runtime\node.exe'
 cd C:\Prosjekter\ompbridge-git\windows\bridge
-& $node test\run-all.mjs                # 173 sjekker, ca. 40 s, ingen modell nødvendig
+& $node test\run-all.mjs                # 243 sjekker, ca. 3 min, ingen modell nødvendig
 & $node test\run-all.mjs --e2e          # + ekte OMP + Ollama, ca. 3 min
 & $node test\e2e-turn.mjs --messages 20 # bare ende-til-ende
 ```
@@ -349,9 +382,14 @@ Android-APK, kilde-ZIP, `SHA256SUMS.txt`.
 | `windows/bridge/test/omp-install.test.mjs` | Guidet installasjon mot falsk byggeserver |
 | `windows/bridge/test/loop-guard.test.mjs` | Løkkevakt-enhetstester |
 | `windows/bridge/test/tls.test.mjs` | Sertifikatgenerering, HTTPS, QR-fingeravtrykk, pinning |
+| `windows/bridge/test/hardware.test.mjs` | Leverandørgjenkjenning og anbefalt motor |
+| `windows/bridge/test/package.test.mjs` | Installasjonsprogrammets filiste mot importer |
+| `windows/bridge/test/first-run.test.mjs` | Ren maskin: oppstart via Bridge.ps1, TLS, QR, stopp |
 | `windows/bridge/test/e2e-turn.mjs` | Ende-til-ende mot ekte OMP + Ollama, isolert agentkatalog |
 | `windows/bridge/loop-guard.cjs` | Ren løkkedeteksjon |
 | `windows/bridge/tls.cjs` | Selvsignert sertifikat i ren Node (DER/X.509), gjenbruk, fingerprint, ACL på nøkkelen |
+| `windows/bridge/hardware.cjs` | GPU-klassifisering og anbefalt motor (delt, enhetstestet) |
+| `.github/workflows/bridge-tests.yml` | CI: hele suiten på windows-latest med Node 22 + Inno Setup |
 | `windows/bridge/local-models.cjs` | GPU-lås, managed servere, cancel/unload (har maskinspesifikk `MANAGED_CONFIG`) |
 | `windows/Bridge.ps1` | Start/stopp/port/token/Node-installasjon (leser `omp-bin.txt`) |
 | `windows/Setup.iss` | Bridge-installer (Node, PolyStrata opt-in, brannmur, OMP-oppgave) |
