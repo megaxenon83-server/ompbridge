@@ -175,13 +175,8 @@ if (!localTags) {
   run("git", ["tag", "-a", TAG, "-m", TITLE]);
   console.log(`Laget tag ${TAG} på ${run("git", ["rev-parse", "--short", "HEAD"])}`);
 }
-try {
-  run("git", ["push", "origin", TAG]);
-  console.log(`Pushet tag ${TAG}`);
-} catch (error) {
-  if (/already exists|same|up-to-date|alt oppdatert/i.test(error.message)) console.log("Tag finnes allerede på remote.");
-  else throw error;
-}
+const HEAD_SHA = run("git", ["rev-parse", "HEAD"]);
+console.log(`Utgivelsen peker på commit ${HEAD_SHA.slice(0, 7)} (tag ${TAG})`);
 
 // 2. Create the release (or reuse it when it already exists).
 let release = null;
@@ -194,6 +189,7 @@ try {
 if (!release) {
   release = await api("POST", `/repos/${OWNER}/${REPO}/releases`, {
     tag_name: TAG,
+    target_commitish: HEAD_SHA,
     name: TITLE,
     body: notesBody,
     draft: false,
