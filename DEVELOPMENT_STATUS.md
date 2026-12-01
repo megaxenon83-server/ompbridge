@@ -171,6 +171,14 @@ samt `adb` mot emulatoren.
   API-kall, SSE-strømmen og WebSocket. Uten pin stemmer ikke kjeden og
   forbindelsen avvises — testet.
 - Brannmurregelen i installasjonsprogrammet dekker nå **27778-27779**.
+- **Verifisert ende-til-ende mot den utplasserte bridgen:**
+  - Android (debug 1.3.0): paring mot `https://10.0.2.2:27779` med riktig
+    fingeravtrykk lastet alle 112 samtalene fra PC-en; med et bevisst feil
+    fingeravtrykk viste appen «Sertifikatet stemmer ikke med fingeravtrykket fra
+    paringen» og lastet ingenting. Det beviser at pinnen håndheves, ikke bare at
+    TLS kobles opp.
+  - Desktop 0.14.0: paring mot `https://127.0.0.1:27779` med fingeravtrykk viste
+    prosjekt- og samtalelisten fra bridgen uten feil.
 
 ### Ren maskin, pakking og universell maskinvare (testet der det er mulig uten admin)
 
@@ -300,8 +308,8 @@ innstillinger beholdes. En sikkerhetskopi av forrige bridge finnes i
 5. ~~UI-verifisering på enhet: fase/fremdrift, løkkevakt + «Prøv igjen», PC-innstillinger,
    guidet install-banner (Android), statuslinje + innstillingsdialog (Desktop)~~ **FERDIG**
 6. ~~TLS med selvsignert sertifikat, fingeravtrykk i QR og pinning i begge klienter~~
-   **FERDIG** i bridge og klienter (kompilert); gjenstår ende-til-ende-paring over
-   HTTPS fra telefon mot en ekte LAN-adresse.
+   **FERDIG**, verifisert ende-til-ende fra både Android og Desktop (positiv og
+   negativ pinnetest).
 8. **Ren Windows-installasjon** uten utviklingsverktøy/OMP (Windows Sandbox eller egen
    VM): installer → førstegangsoppsett → brannmur (UAC) → QR-paring fra Android →
    oppdater → avinstaller → reinstaller. Dokumenter resultatet her. (Maskinen tillater
