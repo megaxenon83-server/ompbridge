@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.20.4";
+const VERSION = "2.20.5";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -6500,7 +6500,21 @@ async function handle(req, res) {
           const result = await runtime.rpc("get_available_models");
           runtime.models = result?.models || [];
         }
-        return json(res, 200, { models: publicModels(runtime.models) });
+        const listed = publicModels(runtime.models);
+        // A local model can be listed by OMP while the server actually serves a
+        // different one (two ids, one server). Say which is live so the apps can
+        // mark the other as «lastes ved bruk» instead of failing on send.
+        await Promise.all(listed.map(async (entry) => {
+          if (!entry.local) return;
+          const source = runtime.models.find(item => item.provider === entry.provider && item.id === entry.id) || {};
+          const info = await localModels.servedInfo({ provider: entry.provider, id: entry.id, baseUrl: source.baseUrl || source.origin });
+          if (!info.known) return;
+          entry.served = info.served;
+          entry.servedBy = info.servedId;
+          entry.serverLabel = info.label;
+          if (!info.served) entry.fallbackId = info.servedId;
+        }));
+        return json(res, 200, { models: listed });
       }
 
       case "POST /api/model": {
@@ -6536,8 +6550,20 @@ async function handle(req, res) {
         let previous;
         try {
           if (!runtime.models.length) runtime.models = (await runtime.rpc("get_available_models"))?.models || [];
-          const candidate = runtime.models.find(item => item.provider === body.provider && item.id === body.modelId);
+          let candidate = runtime.models.find(item => item.provider === body.provider && item.id === body.modelId);
           if (!candidate) return json(res, 404, { error: "Modellen finnes ikke i OMP." });
+          let notice = "";
+          const served = await localModels.servedInfo(candidate);
+          if (served.known && !served.served) {
+            const fallback = runtime.models.find(item => item.provider === candidate.provider
+              && localModels.sameModelId(item.id, served.servedId));
+            if (fallback) {
+              notice = served.label + " kjører " + served.servedId + ", ikke " + candidate.id + ".";
+              log("info", "Modellbytte: " + notice);
+              candidate = fallback;
+              body.modelId = fallback.id;
+            }
+          }
           if (target && !samePath(runtime.sessionFile, target.file)) {
             await runtime.rpc("switch_session", { sessionPath: target.file }, 60000);
             await runtime.refreshState();
@@ -6553,8 +6579,10 @@ async function handle(req, res) {
             || (runtime.state?.model && runtime.state.model.id === body.modelId ? runtime.state.model : null)
             || model;
           const prepared = await prepareChatModel(runtime, active, { selection: true });
-          return json(res, 200, { model: publicModel(active),
-            memorySwitched: prepared?.memorySwitched !== false });
+          const answer = { model: publicModel(active),
+            memorySwitched: prepared?.memorySwitched !== false };
+          if (notice) answer.notice = notice;
+          return json(res, 200, answer);
         } catch (error) {
           if (previous) {
             await runtime.rpc("set_model", { provider: previous.provider, modelId: previous.id }, 60000).catch(() => {});

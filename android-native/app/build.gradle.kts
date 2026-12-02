@@ -11,8 +11,8 @@ android {
         applicationId = "net.nimay.chatompomp"
         minSdk = 26
         targetSdk = 34
-        versionCode = 83
-        versionName = "1.6.4"
+        versionCode = 84
+        versionName = "1.6.5"
     }
 
     signingConfigs {

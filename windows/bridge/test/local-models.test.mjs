@@ -59,6 +59,42 @@ console.log("\n3. Tomt og manglende felt");
 
 fs.rmSync(dir, { recursive: true, force: true });
 
+async function servedTests() {
+  console.log("\n4. Modellen serveren faktisk kjører");
+  {
+    const http = await import("node:http");
+    const server = http.createServer((req, res) => {
+      if (req.url === '/v1/status') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ service: 'strata', model: 'inkling-2-mini-polystrata', loaded: true }));
+        return;
+      }
+      res.writeHead(404); res.end('{}');
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    const file = path.join(os.tmpdir(), "managed-" + process.pid + ".json");
+    fs.writeFileSync(file, JSON.stringify({ servers: [{
+      provider: 'llama.cpp', label: 'Testserver', modelId: 'inkling-2-mini-polystrata',
+      port, healthUrl: 'http://127.0.0.1:' + port + '/v1/models', modelMode: 'strata',
+    }] }));
+    process.env.OMP_DESKTOP_MANAGED_SERVERS = file;
+    const models = require('../local-models.cjs');
+    const baseUrl = 'http://127.0.0.1:' + port + '/v1';
+    const served = await models.servedInfo({ provider: 'llama.cpp', id: 'inkling-2-mini-polystrata', baseUrl });
+    check("riktig modell regnes som servert", served.known === true && served.served === true, JSON.stringify(served));
+    const other = await models.servedInfo({ provider: 'llama.cpp', id: 'inkling-2-mini-antiloop', baseUrl });
+    check("annen modell på samme server er ikke servert", other.known === true && other.served === false, JSON.stringify(other));
+    check("serveren sier hvilken modell den kjører", other.servedId === "inkling-2-mini-polystrata", other.servedId);
+    check("model-id-er sammenlignes uten org-prefiks", models.sameModelId("org/x", "x") === true && models.sameModelId("a", "b") === false, "");
+    server.close();
+    delete process.env.OMP_DESKTOP_MANAGED_SERVERS;
+    fs.rmSync(file, { force: true });
+  }
+}
+
+await servedTests();
 console.log(`\n${failures === 0 ? "ALLE MODELLTESTER BESTATT" : `${failures} TEST(ER) FEILET`} ` +
   `(${results.filter((r) => r.ok).length}/${results.length})`);
 process.exit(failures === 0 ? 0 : 1);
+

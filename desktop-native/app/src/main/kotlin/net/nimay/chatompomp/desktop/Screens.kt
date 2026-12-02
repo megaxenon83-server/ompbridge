@@ -1043,7 +1043,7 @@ private fun Composer(vm: ChatViewModel, onOpenModels: () -> Unit, onOpenSettings
 
 // ------------------------------------------------------------------ helpers
 
-private const val APP_VERSION = "0.17.2"
+private const val APP_VERSION = "0.17.3"
 
 fun copyToClipboard(text: String) {
     runCatching {

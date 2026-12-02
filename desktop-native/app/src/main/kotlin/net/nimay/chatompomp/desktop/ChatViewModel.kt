@@ -1165,13 +1165,19 @@ class ChatViewModel {
         scope.launch {
             modelSwitchText = "Bytter til ${model.name} …"
             runCatching {
-                bridge.post("/api/model", JSONObject().apply {
+                val switched = bridge.post("/api/model", JSONObject().apply {
                     put("cwd", activeCwd)
                     put("provider", model.provider)
                     put("modelId", model.id)
                     if (activeFile.isNotBlank()) put("file", activeFile)
                 })
-                activeModelName = model.name
+                // A server can run a different id than the one chosen; follow the
+                // answer so the status bar and the next send agree with reality.
+                val active = switched.optJSONObject("model")
+                activeProvider = active?.optString("provider").orEmpty().ifBlank { model.provider }
+                activeModelId = active?.optString("id").orEmpty().ifBlank { model.id }
+                activeModelName = active?.optString("name").orEmpty().ifBlank { model.name }
+                switched.optString("notice").takeIf { it.isNotBlank() }?.let { turnBusyNotice = it }
                 val fallback = if (model.provider.lowercase() in listOf("llama.cpp", "ollama", "strata", "llamacpp")) {
             listOf("minimal", "low", "medium", "high")
         } else emptyList()

@@ -719,13 +719,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             modelSwitchText = tr("Bytter til $name …", "Switching to $name …")
             runCatching {
-                bridge.post("/api/model", JSONObject().apply {
+                val switched = bridge.post("/api/model", JSONObject().apply {
                     put("cwd", cwd)
                     put("provider", provider)
                     put("modelId", modelId)
                     if (activeFile.isNotBlank()) put("file", activeFile)
                 })
-                activeModelName = name.ifBlank { modelId }
+                // The bridge may answer with another model when the server runs a
+                // different one (two ids, one server). Follow the answer, and say why.
+                val active = switched.optJSONObject("model")
+                activeModelName = active?.optString("name").orEmpty().ifBlank { name.ifBlank { modelId } }
+                activeProvider = active?.optString("provider").orEmpty().ifBlank { provider }
+                activeModelId = active?.optString("id").orEmpty().ifBlank { modelId }
+                val servedNotice = switched.optString("notice")
+                if (servedNotice.isNotBlank()) turnBusyNotice = servedNotice
                 // The meter must follow the model: a cloud model often has a much
                 // larger window than the local one we switched from.
                 if (windowTokens > 0) {

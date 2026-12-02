@@ -578,6 +578,61 @@ function matchLocal(model, catalog) {
     (!port && ({ ollama: 'ollama', strata: 'strata', 'llama.cpp': 'llama' })[model.provider] === item.engine)));
 }
 
+/** Model ids differ in a tag suffix or an org prefix; compare the useful part. */
+function sameModelId(a, b) {
+  const norm = (value) => String(value || "").trim().toLowerCase()
+    .replace(/:latest$/, "")
+    .replace(/^.*\//, "");
+  const left = norm(a);
+  const right = norm(b);
+  return !!left && left === right;
+}
+
+const servedCache = new Map();
+
+/**
+ * What a managed server is actually serving right now.
+ *
+ * A PolyStrata/strata server reports its loaded model on /v1/status. The bridge
+ * used to read only the `loaded` flag, so it believed any loaded model was the
+ * one the app asked for. Two model ids for one server then produced
+ * «model not loaded; currently serving ...» on every first message, and only a
+ * restart made the ids agree again.
+ */
+async function servedInfo(model) {
+  const raw = model || {};
+  let server = managedForModel(raw);
+  if (!server && raw.provider) {
+    // The model id may not be the server's pinned one (OMP can list two ids for
+    // one server). A provider with exactly one managed server owns them all.
+    const sameProvider = loadManagedServers().filter(item => item.provider === raw.provider);
+    if (sameProvider.length === 1) server = sameProvider[0];
+  }
+  if (!server) return { known: false };
+  const label = server.label || server.provider || "serveren";
+  const wanted = raw.id || raw.modelId || "";
+  if (server.modelMode === "strata") {
+    let origin = null;
+    try { origin = new URL(server.healthUrl).origin; } catch { return { known: false, label }; }
+    const cached = servedCache.get(origin);
+    let data = cached && Date.now() - cached.at < 5000 ? cached.data : null;
+    if (!data) {
+      try {
+        data = await json(origin, "/v1/status", undefined, 4000);
+        servedCache.set(origin, { at: Date.now(), data });
+      } catch {
+        return { known: false, label };
+      }
+    }
+    const servedId = String(data?.model || "");
+    if (!servedId) return { known: false, label };
+    return { known: true, served: sameModelId(servedId, wanted), servedId, label };
+  }
+  // A pinned server serves exactly the model it was started with.
+  const servedId = String(server.modelId || "");
+  if (!servedId) return { known: false, label };
+  return { known: true, served: sameModelId(servedId, wanted), servedId, label };
+}
 async function lifecycle(model, load, onProgress = () => {}, checkManaged = true, unloadAttempts = 30) {
   if (!model) return;
   const managed = checkManaged && managedForModel(model);
@@ -608,7 +663,11 @@ async function lifecycle(model, load, onProgress = () => {}, checkManaged = true
   };
   if (mode === 'strata') {
     if (load) {
-      if (await state() === 'loaded') return;
+      // Only skip the load when the *requested* model is the one loaded.
+      const current = await state();
+      const status = await json(origin, '/v1/status', undefined, 4000).catch(() => null);
+      const servedId = String(status?.model || "");
+      if (current === 'loaded' && sameModelId(servedId, id)) return;
       onProgress('loading', model);
       // A turn that was just cancelled can hold the model lock for a moment; /v1/load answers 409 until it
       // releases.  Wait for that instead of failing a switch that is about to be possible.
@@ -626,10 +685,16 @@ async function lifecycle(model, load, onProgress = () => {}, checkManaged = true
       }
       if (lastError) throw lastError;
       for (let attempt = 0; attempt < 180; attempt++) {
-        if (await state() === 'loaded') return;
+        if (await state() === 'loaded') {
+          const status = await json(origin, '/v1/status', undefined, 4000).catch(() => null);
+          const servedId = String(status?.model || "");
+          if (!servedId || sameModelId(servedId, id)) return;
+        }
         await delay(1000);
       }
-      throw new Error(label + ' bekreftet ikke at modellen var lastet.');
+      const nowServing = await json(origin, '/v1/status', undefined, 4000).catch(() => null);
+      throw new Error(label + ' bekreftet ikke at modellen var lastet'
+        + (nowServing?.model ? ' (serverer ' + nowServing.model + ')' : '') + '.');
     }
     // Ask for the unload even when /v1/status says "unloaded": an engine that is still starting reports that,
     // and a turn that just began holds the model lock.  Stop that turn and retry while it releases.
@@ -719,5 +784,5 @@ async function managedStatus() {
   }
   return out;
 }
-module.exports = { discoverLocal, inspect, matchLocal, swapMemory, managedForModel, isManagedModel, switchManaged, ensureManaged, managedStatus, loadManagedServers, stopManagedServer, listServers, serverStatus, unloadManagedModel, ensureDefaultServers, startManagedServer,
+module.exports = { sameModelId, servedInfo, discoverLocal, inspect, matchLocal, swapMemory, managedForModel, isManagedModel, switchManaged, ensureManaged, managedStatus, loadManagedServers, stopManagedServer, listServers, serverStatus, unloadManagedModel, ensureDefaultServers, startManagedServer,
   acquireGpu, readResident, saveResident, cancelActive, strataOrigin, gpuLeaseInfo, forceReleaseGpu, startGpuWatchdog, cancelManaged };
