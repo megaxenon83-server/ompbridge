@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.20.3";
+const VERSION = "2.20.4";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4269,6 +4269,59 @@ async function ompAgentDiagnosis() {
   return { agents, orphans, inUse, foreign, protectedPids };
 }
 
+// -------------------------------------------------------------------------
+// Windows firewall
+// -------------------------------------------------------------------------
+// The installer installs per user, so it cannot add a firewall rule (that needs
+// elevation) and it silently skips the attempt. On a fresh Windows machine —
+// where the firewall is on, unlike this one — the phone would then never reach
+// the bridge over the network while localhost still worked, which is exactly the
+// kind of thing only a clean install shows. The doctor reports it and the Drift
+// screen can add the rule with one UAC prompt.
+let firewallCache = { at: 0, state: null };
+
+async function firewallState() {
+  if (firewallCache.state && Date.now() - firewallCache.at < 30000) return firewallCache.state;
+  const ports = [CONFIG.port, CONFIG.httpsPort].filter(Boolean).map(String);
+  const script = [
+    "$profiles = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue | ForEach-Object { @{ Name = $_.Name; Enabled = ($_.Enabled -ne 'False') } })",
+    "$rules = @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' } | ForEach-Object { $filter = ($_ | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue); $ports = @($filter.LocalPort); foreach ($port in $ports) { if (" + ("@(" + ports.map((item) => "'" + item + "'").join(",") + ")") + " -contains [string]$port) { $_.DisplayName } } } | Select-Object -Unique)",
+    "ConvertTo-Json -Compress -Depth 4 -InputObject @{ profiles = $profiles; rules = $rules }"
+  ].join("; ");
+  return await new Promise((resolve) => {
+    execFile(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 5000 }, (error, stdout) => {
+        if (error || !stdout) return resolve({ known: false, enabled: false, rules: [] });
+        try {
+          const data = JSON.parse(stdout);
+          const rawProfiles = data.profiles;
+          const profiles = Array.isArray(rawProfiles)
+            ? rawProfiles
+            : (rawProfiles?.value ? rawProfiles.value : (rawProfiles ? [rawProfiles] : []));
+          const enabled = profiles.some((profile) => profile && (profile.Enabled === true || Number(profile.Enabled) === 1));
+          const rules = (Array.isArray(data.rules) ? data.rules : (data.rules ? [data.rules] : [])).filter(Boolean);
+          firewallCache = { at: Date.now(), state: { known: true, enabled, rules } };
+          return resolve(firewallCache.state);
+        } catch {
+          resolve({ known: false, enabled: false, rules: [] });
+        }
+      });
+  });
+}
+
+/** Adds the inbound rule with a single UAC prompt; the user has to accept it. */
+function addFirewallRule() {
+  return new Promise((resolve) => {
+    const ports = [CONFIG.port, CONFIG.httpsPort].filter(Boolean).join(",");
+    const inner = "netsh advfirewall firewall add rule name=\"Chat OMP OMP Bridge\" dir=in action=allow protocol=TCP localport=" + ports + " profile=private,domain";
+    const script = "Start-Process -FilePath 'netsh.exe' -ArgumentList '" + inner.replace(/^netsh advfirewall firewall add rule /, "") + "' -Verb RunAs -Wait";
+    execFile(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script],
+      { windowsHide: true, timeout: 60000 }, (error) => {
+        if (error) return resolve({ ok: false, error: String(error.message || error).slice(0, 200) });
+        resolve({ ok: true });
+      });
+  });
+}
 /** The checks behind Settings → Drift. Each one says what is wrong and how to fix it. */
 async function doctorChecks() {
   const checks = [];
@@ -4312,6 +4365,19 @@ async function doctorChecks() {
   push("disk", free == null ? true : freeGb > 2, "Ledig diskplass",
     freeGb == null ? "ukjent" : freeGb.toFixed(1) + " GB", "Frigjør plass; logger og modeller trenger rom.");
 
+  const firewall = await firewallState();
+  if (!firewall.known) {
+    // No PowerShell answer (locked-down machine, tests): stay quiet instead of
+    // claiming a problem we cannot verify.
+    push("firewall", true, "Brannmur", "kunne ikke sjekkes", "");
+  } else {
+    const covered = firewall.rules.length > 0;
+    push("firewall", !firewall.enabled || covered, "Brannmur",
+      !firewall.enabled ? "avslått på denne PC-en"
+        : covered ? firewall.rules[0]
+        : "ingen regel for " + CONFIG.port + " – telefonen kan bli avvist",
+      "Legg til regelen med én gang: trykk «Åpne brannmuren» i Drift, eller kjør som administrator: netsh advfirewall firewall add rule name=\"Chat OMP OMP Bridge\" dir=in action=allow protocol=TCP localport=" + [CONFIG.port, CONFIG.httpsPort].filter(Boolean).join(","));
+  }
   const diagnosis = await ompAgentDiagnosis();
   push("agents", diagnosis.orphans.length === 0, "OMP-agenter",
     diagnosis.orphans.length === 0
@@ -7133,6 +7199,18 @@ async function handle(req, res) {
         } catch (error) {
           return json(res, 500, { ok: false, error: String(error?.message || error) });
         }
+      }
+      case "POST /api/firewall/allow": {
+        if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress)) {
+          return json(res, 403, { error: "Brannmurregelen må legges til fra PC-en selv." });
+        }
+        const body = await readBody(req);
+        if (body.confirm !== true) return json(res, 400, { error: "Krever bekreftelse." });
+        const result = await addFirewallRule();
+        if (!result.ok) return json(res, 409, { error: "Windows avviste forespørselen: " + (result.error || "ukjent grunn") });
+        firewallCache = { at: 0, state: null };
+        log("info", "Brannmurregel for " + CONFIG.port + " lagt til.");
+        return json(res, 200, { ok: true });
       }
       case "GET /api/doctor": {
         try {

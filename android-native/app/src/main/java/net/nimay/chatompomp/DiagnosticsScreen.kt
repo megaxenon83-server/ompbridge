@@ -172,6 +172,27 @@ fun DiagnosticsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 }
             }
 
+            val firewallCheck = doctor?.optJSONArray("checks")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == "firewall" }
+            }
+            if (firewallCheck?.optBoolean("ok") == false) {
+                OutlinedButton(
+                    onClick = {
+                        busy = "firewall"
+                        scope.launch {
+                            runCatching {
+                                vm.bridge.post("/api/firewall/allow", org.json.JSONObject().put("confirm", true))
+                            }.onSuccess { notice = vm.tr("Windows la til brannmurregelen.", "Windows added the firewall rule.") }
+                                .onFailure { notice = it.message ?: vm.tr("Kunne ikke legge til regelen.", "Could not add the rule.") }
+                            runCatching { vm.bridge.get("/api/doctor") }.onSuccess { doctor = it }
+                            busy = ""
+                        }
+                    },
+                    enabled = busy.isBlank(),
+                ) { Text(vm.tr("Åpne brannmuren", "Open the firewall"), fontSize = 12.sp) }
+            }
+
             // -------------------------------------------------------------- doctor
             Section(vm.tr("DOCTOR", "DOCTOR")) {
                 val checks = doctor?.optJSONArray("checks")

@@ -147,6 +147,26 @@ fun DiagnosticsDialog(vm: ChatViewModel, onClose: () -> Unit) {
 
                     // --------------------------------------------------------- actions
                     DiagSection(tr("HANDLINGER", "ACTIONS"), theme) {
+                        val firewallOk = doctor?.optJSONArray("checks")?.let { array ->
+                            (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+                                .firstOrNull { it.optString("id") == "firewall" }
+                        }?.optBoolean("ok") ?: true
+                        if (!firewallOk) {
+                            OutlinedButton(
+                                onClick = {
+                                    busy = "firewall"
+                                    scope.launch {
+                                        runCatching { vm.bridge.post("/api/firewall/allow", JSONObject().put("confirm", true)) }
+                                            .onSuccess { notice = tr("Windows la til brannmurregelen.", "Windows added the firewall rule.") }
+                                            .onFailure { notice = it.message ?: tr("Kunne ikke legge til regelen.", "Could not add the rule.") }
+                                        runCatching { vm.bridge.get("/api/doctor") }.onSuccess { doctor = it }
+                                        busy = ""
+                                    }
+                                },
+                                enabled = busy.isBlank(),
+                            ) { Text(tr("Åpne brannmuren", "Open the firewall"), fontSize = 12.5.sp) }
+                            Spacer(Modifier.height(6.dp))
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = { confirmRestart = true }, enabled = busy.isBlank()) {
                                 Text(tr("Start bridgen på nytt", "Restart bridge"), fontSize = 12.5.sp)

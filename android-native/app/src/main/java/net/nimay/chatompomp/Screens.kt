@@ -323,9 +323,6 @@ fun MainApp(vm: AppViewModel) {
         drawerContent = {
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
-                // The mockup drawer covers almost the whole screen; the default 360 dp
-                // left the chat's + button visible in the sliver at the right edge.
-                modifier = Modifier.fillMaxWidth(0.94f),
             ) {
                 DrawerContent(vm, drawerState, scope, onOpenScreen = { screen = it }, onNewChat = { showNewChat = true }, onPcs = { showPcs = true })
             }
@@ -358,8 +355,12 @@ fun MainApp(vm: AppViewModel) {
                         IconButton(onClick = { vm.regenerate() }, enabled = !vm.busy && vm.messages.any { it.role == "user" }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Regenerer")
                         }
-                        IconButton(onClick = { vm.loadProjects(); showNewChat = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = "Ny samtale")
+                        // Hidden while the drawer is open: it is narrower than the screen and
+                        // the + used to peek out beside it.
+                        if (!drawerState.isOpen) {
+                            IconButton(onClick = { vm.loadProjects(); showNewChat = true }) {
+                                Icon(Icons.Filled.Add, contentDescription = "Ny samtale")
+                            }
                         }
                     },
                 )

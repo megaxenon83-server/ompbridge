@@ -237,6 +237,16 @@ try {
       || (bundle.body && bundle.body.config && bundle.body.logs));
   check("pakken sladder tokenet", !bundleText.includes(TOKEN), bundleText.slice(0, 120));
   
+section("10. Brannmur: sjekken finnes og regelen krever bekreftelse");
+{
+  const doctor = await request("GET", "/api/doctor");
+  check("doctor svarer 200", doctor.status === 200, JSON.stringify(doctor.body));
+  const firewall = (doctor.body?.checks || []).find((item) => item.id === "firewall");
+  check("brannmursjekken er med", !!firewall, JSON.stringify(doctor.body?.checks?.map((c) => c.id)));
+  check("brannmursjekken sier hva som gjelder", firewall?.ok === true || !!firewall?.hint, firewall?.detail);
+  const refused = await request("POST", "/api/firewall/allow", { body: {} });
+  check("uten bekreftelse avvises regelen", refused.status === 400, JSON.stringify(refused.body));
+}
 section("9. Leverandørnøkler: bridgen leser OMP sin nøkkelbase");
 {
   const keys = await request("GET", "/api/omp/keys");
