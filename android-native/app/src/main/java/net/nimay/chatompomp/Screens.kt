@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -444,6 +445,12 @@ private fun SidebarIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, l
     }
 }
 
+/**
+  * One chat row in the mockup style: title on top, then «project · time» where
+  * the project keeps the colour it has everywhere else. The actions moved from a
+  * visible ⋯ button to a long press, so the row matches the design.
+  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(
     vm: AppViewModel,
@@ -458,50 +465,53 @@ internal fun SessionRow(
     val unread = vm.isUnread(session)
     val working = session.activity == "working"
     val active = session.file == vm.activeFile
-    Row(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (active) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-            .clickable {
-                vm.openSession(session)
-                onCloseDrawer()
-            }
-            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
-            when {
-                working -> CircularProgressIndicator(
-                    Modifier.size(13.dp),
-                    strokeWidth = 1.75.dp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val accent = projectAccent(session.projectName)
+    Box {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (active) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else Color.Transparent)
+                .combinedClickable(
+                    onClick = { vm.openSession(session); onCloseDrawer() },
+                    onLongClick = { onMenu(session.file) },
                 )
-                unread -> Box(Modifier.size(9.dp).border(1.75.dp, MaterialTheme.colorScheme.primary, CircleShape))
-                active -> Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                else -> Spacer(Modifier.size(9.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (working || unread) {
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape)
+                        .background(if (working) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(9.dp))
             }
-        }
-        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-            Text(
-                session.title,
-                maxLines = 1,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-            )
-            Text(
-                if (showProject) session.projectName else session.model.ifBlank { "${session.messageCount} meldinger" },
-                maxLines = 1,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            relativeTime(session.updatedAt),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        IconButton(onClick = { onMenu(session.file) }) {
-            Text("⋯", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    session.title.ifBlank { t("Ny samtale", "New chat") },
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 14.5.sp,
+                    fontWeight = if (active || unread) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (showProject) {
+                        Text(
+                            session.projectName,
+                            color = accent,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        (if (showProject) " · " else "") + relativeShort(session.updatedAt),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
         DropdownMenu(expanded = menuFor == session.file, onDismissRequest = { onMenu(null) }) {
             DropdownMenuItem(
@@ -518,7 +528,6 @@ internal fun SessionRow(
         }
     }
 }
-
 @Composable
 private fun DrawerContent(
     vm: AppViewModel,

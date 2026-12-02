@@ -16,24 +16,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,16 +44,54 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * The three alternative drawer layouts on Android (Settings → Layout). They
- * reuse SessionRow (with its rename/delete menu) and DrawerNavRow, so the only
- * thing that differs from the classic drawer is order and density.
+ * The three alternative drawer layouts on Android (Settings → Layout).
+ *
+ * They follow the mockups in design/ : a calm list, a project-first tree and a
+ * workbench with pinned project tiles. The bottom bar is the four-icon navigation
+ * from the mockups; every route that used to live in the old footer stays
+ * reachable from it.
  */
+
+internal fun projectAccent(name: String): Color {
+    val palette = listOf(
+        Color(0xFF4D8DFF),
+        Color(0xFF9B7BFF),
+        Color(0xFFE0A458),
+        Color(0xFF49B98C),
+        Color(0xFFDB7A8F),
+        Color(0xFF5BB8D4),
+    )
+    if (name.isEmpty()) return palette[0]
+    var hash = 0
+    for (ch in name) hash = (hash * 31 + ch.code) and 0x7FFFFFFF
+    return palette[hash % palette.size]
+}
+
+/** Mockup wording: 16:41 today, «i går», «3 d», «27. nov» older. */
+@Composable
+internal fun relativeShort(ts: Long): String {
+    if (ts <= 0) return ""
+    val now = System.currentTimeMillis()
+    val diff = now - ts
+    if (diff < 60_000) return "nå"
+    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(now))
+    val then = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(ts))
+    if (today == then) return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
+    val yesterday = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+        .format(java.util.Date(now - 86_400_000L))
+    if (then == yesterday) return t("i går", "yesterday")
+    if (diff < 7 * 86_400_000L) return "${diff / 86_400_000} d"
+    return java.text.SimpleDateFormat("d. MMM", java.util.Locale.getDefault()).format(java.util.Date(ts))
+}
 
 private data class DrawerCallbacks(
     val close: () -> Unit,
@@ -65,69 +104,70 @@ private data class DrawerCallbacks(
 private fun DrawerHead(vm: AppViewModel, cb: DrawerCallbacks) {
     val theme = vm.theme
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("OMP", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text("OMP", color = theme.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
         Spacer(Modifier.weight(1f))
         Row(
-            Modifier.clip(RoundedCornerShape(999.dp)).background(theme.raised).clickable { cb.onPcs() }
+            Modifier.clip(RoundedCornerShape(999.dp))
+                .background(theme.raised.copy(alpha = 0.75f))
+                .clickable { cb.onPcs() }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(6.dp).clip(CircleShape).background(if (vm.bridgeVersion.isNotBlank()) theme.add else theme.danger))
             Spacer(Modifier.width(6.dp))
-            Text(t("PC-er", "PCs"), style = MaterialTheme.typography.labelMedium, color = theme.muted)
+            Text(
+                if (vm.bridgeVersion.isNotBlank()) t("Windows-PC", "Windows PC") else t("Ikke tilkoblet", "Not connected"),
+                style = MaterialTheme.typography.labelSmall,
+                color = theme.muted,
+            )
         }
     }
 }
 
+/** Filled search field from the mockups: magnifier, hint, no boxy outline. */
 @Composable
-private fun DrawerNewChat(vm: AppViewModel, cb: DrawerCallbacks) {
-    val theme = vm.theme
-    Box(
+private fun DrawerSearch(own: ThemeSpec, value: String, onValue: (String) -> Unit, hint: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
         Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(44.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(theme.brand)
-            .clickable { cb.close(); cb.onNewChat() },
-        contentAlignment = Alignment.Center,
+            .background(own.raised.copy(alpha = 0.75f))
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Add, contentDescription = null, tint = theme.onBrand, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(t("Ny samtale", "New chat"), color = theme.onBrand, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+        Icon(Icons.Filled.Search, contentDescription = null, tint = own.muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(9.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isBlank()) {
+                Text(hint, color = own.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValue,
+                singleLine = true,
+                textStyle = TextStyle(color = scheme.onSurface, fontSize = 13.5.sp),
+                cursorBrush = SolidColor(own.brand),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
-}
-
-@Composable
-private fun DrawerSearch(query: String, onQuery: (String) -> Unit, hint: String) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQuery,
-        placeholder = { Text(hint, style = MaterialTheme.typography.bodySmall) },
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
-private fun DrawerFooter(vm: AppViewModel, cb: DrawerCallbacks) {
-    HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 2.dp))
-    DrawerNavRow(Icons.Filled.PlayCircle, t("Rutiner", "Routines")) { cb.close(); cb.onOpenScreen("routines") }
-    DrawerNavRow(Icons.Filled.Build, t("Verktøy", "Tools")) { cb.close(); cb.onOpenScreen("tools") }
-    DrawerNavRow(Icons.Filled.Settings, t("Innstillinger", "Settings")) { cb.close(); cb.onOpenScreen("settings") }
 }
 
 @Composable
 private fun DrawerStatus(vm: AppViewModel) {
     val theme = vm.theme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).clip(CircleShape).background(if (vm.bridgeVersion.isNotBlank()) theme.add else theme.danger))
         Spacer(Modifier.width(7.dp))
         Text(
-            if (vm.bridgeVersion.isNotBlank()) "Bridge ${vm.bridgeVersion}" else t("Bridge", "Bridge"),
+            buildString {
+                append(if (vm.bridgeVersion.isNotBlank()) "Bridge ${vm.bridgeVersion}" else t("Bridge", "Bridge"))
+                val port = vm.pairing?.origin?.substringAfterLast(":", "").orEmpty()
+                if (port.isNotBlank()) append(" · ").append(port)
+            },
             style = MaterialTheme.typography.labelSmall, color = theme.muted,
         )
     }
@@ -137,15 +177,44 @@ private fun DrawerStatus(vm: AppViewModel) {
 private fun SectionHeader(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        fontSize = 10.5.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.9.sp,
+        modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
     )
+}
+
+private data class NavItem(val screen: String, val label: String, val icon: ImageVector)
+
+/** The four-icon bottom bar from the mockups. */
+@Composable
+private fun DrawerNav(vm: AppViewModel, items: List<NavItem>, current: String, cb: DrawerCallbacks) {
+    val theme = vm.theme
+    HorizontalDivider(color = theme.border.copy(alpha = 0.6f))
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        items.forEach { item ->
+            val selected = current == item.screen
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { cb.close(); cb.onOpenScreen(item.screen) }
+                    .padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(item.icon, contentDescription = item.label, tint = if (selected) theme.brand else theme.muted, modifier = Modifier.size(19.dp))
+                Spacer(Modifier.height(3.dp))
+                Text(item.label, color = if (selected) theme.brand else theme.muted, fontSize = 9.5.sp, maxLines = 1)
+            }
+        }
+    }
 }
 
 // ------------------------------------------------------------------ variants
 
-/** One calm list; the project is a filter on top. */
+/** 1. One calm list. */
 @Composable
 internal fun DrawerList(
     vm: AppViewModel,
@@ -160,66 +229,21 @@ internal fun DrawerList(
 ) {
     val cb = DrawerCallbacks(cbClose, onNewChat, onPcs, onOpenScreen)
     var query by remember { mutableStateOf("") }
-    var project by remember { mutableStateOf<String?>(null) }
-    var menu by remember { mutableStateOf(false) }
-    val projects = remember(vm.sessions) { vm.sessions.map { it.projectName }.distinct().sorted() }
-    val filtered = remember(vm.sessions, query, project) {
-        vm.sessions.filter {
-            (project == null || it.projectName == project) && (query.isBlank() || it.title.contains(query, true))
-        }
+    val filtered = remember(vm.sessions, query) {
+        vm.sessions.filter { query.isBlank() || it.title.contains(query, true) }
     }
-    // sessionGroup is a composable (it localises its labels), so this cannot live
-    // inside remember.
     val grouped = filtered.groupBy { sessionGroup(it.updatedAt) }
         .let { map -> listOf("I dag", "I går", "Siste 7 dager", "Eldre").mapNotNull { label -> map[label]?.let { label to it } } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         DrawerHead(vm, cb)
-        DrawerSearch(query, { query = it }, t("Søk i samtaler", "Search chats"))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .clickable { menu = true }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        project ?: t("Alle prosjekter", "All projects"),
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(t("Alle prosjekter", "All projects")) },
-                        onClick = { project = null; menu = false },
-                    )
-                    projects.forEach { name ->
-                        DropdownMenuItem(text = { Text(name) }, onClick = { project = name; menu = false })
-                    }
-                }
-            }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp)) {
+        DrawerSearch(vm.theme, query, { query = it }, t("Søk i ${vm.sessions.size} samtaler", "Search ${vm.sessions.size} chats"))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp)) {
             grouped.forEach { (label, list) ->
                 item(key = "h-$label") { SectionHeader(label.uppercase()) }
                 items(list, key = { it.file }) { session ->
-                    SessionRow(
-                        vm = vm,
-                        session = session,
-                        showProject = true,
-                        menuFor = menuFor,
-                        onMenu = onMenu,
-                        onRename = onRename,
-                        onDelete = onDelete,
-                        onCloseDrawer = cbClose,
-                    )
+                    SessionRow(vm, session, showProject = true, menuFor = menuFor, onMenu = onMenu,
+                        onRename = onRename, onDelete = onDelete, onCloseDrawer = cbClose)
                 }
             }
             if (filtered.isEmpty()) {
@@ -228,16 +252,26 @@ internal fun DrawerList(
                         t("Ingen samtaler her ennå.", "No chats here yet."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     )
                 }
             }
         }
-        DrawerFooter(vm, cb)
+        DrawerNav(
+            vm,
+            listOf(
+                NavItem("chat", t("Samtaler", "Chats"), Icons.Outlined.ChatBubbleOutline),
+                NavItem("routines", t("Rutiner", "Routines"), Icons.Filled.PlayCircle),
+                NavItem("tools", t("Verkøy", "Tools"), Icons.Filled.Build),
+                NavItem("settings", t("Innst.", "Settings"), Icons.Filled.Settings),
+            ),
+            current = "chat",
+            cb = cb,
+        )
     }
 }
 
-/** The project is the entry point and unfolds with its chats. */
+/** 2. The project is the entry point and unfolds with its chats. */
 @Composable
 internal fun DrawerProjectFirst(
     vm: AppViewModel,
@@ -259,76 +293,118 @@ internal fun DrawerProjectFirst(
     val byProject = remember(vm.sessions, query) {
         vm.sessions.filter { query.isBlank() || it.title.contains(query, true) }.groupBy { it.projectName }
     }
-    val projects = remember(vm.sessions, byProject) {
-        val known = vm.sessions.map { it.projectName }
-        (byProject.keys.sorted() + known).distinct()
-            .sortedByDescending { byProject[it].orEmpty().maxOfOrNull { s -> s.updatedAt } ?: 0L }
+    val projects = remember(byProject) {
+        byProject.keys.sortedByDescending { name -> byProject[name].orEmpty().maxOfOrNull { it.updatedAt } ?: 0L }
     }
-    val recent = remember(vm.sessions) { vm.sessions.sortedByDescending { it.updatedAt }.take(2) }
+    val recent = remember(vm.sessions) { vm.sessions.filter { it.title.isNotBlank() }.sortedByDescending { it.updatedAt }.take(2) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         DrawerHead(vm, cb)
-        DrawerSearch(query, { query = it }, t("Søk i samtaler", "Search chats"))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+        DrawerSearch(vm.theme, query, { query = it }, t("Søk i samtaler", "Search chats"))
+        if (recent.isNotEmpty() && query.isBlank()) {
+            Text(
+                t("NYLIG", "RECENT"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.9.sp,
+                modifier = Modifier.padding(start = 18.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+            )
+        }
+        LazyColumn(
+            state = rememberLazyListState(),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp),
+        ) {
             if (recent.isNotEmpty() && query.isBlank()) {
-                item { SectionHeader(t("NYLIG", "RECENT")) }
                 items(recent, key = { "r-${it.file}" }) { session ->
                     SessionRow(vm, session, false, menuFor, onMenu, onRename, onDelete, cbClose)
                 }
             }
-            item { SectionHeader(t("PROSJEKTER", "PROJECTS")) }
+            item(key = "projects-head") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        t("PROSJEKTER", "PROJECTS"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.9.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("${projects.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 10.5.sp)
+                }
+            }
             items(projects, key = { "p-$it" }) { name ->
                 val list = byProject[name].orEmpty().sortedByDescending { it.updatedAt }
                 val unread = list.count { vm.isUnread(it) }
                 val open = expanded == name
+                val accent = projectAccent(name)
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth()
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(if (open) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent)
                             .clickable { expanded = if (open) "" else name }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Filled.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                        Box(Modifier.size(14.dp).clip(RoundedCornerShape(4.dp)).background(accent))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (open) FontWeight.SemiBold else FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         if (unread > 0) {
-                            Box(Modifier.size(18.dp).clip(CircleShape).background(vm.theme.brand), contentAlignment = Alignment.Center) {
-                                Text(unread.toString(), color = vm.theme.onBrand, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Box(Modifier.size(17.dp).clip(CircleShape).background(vm.theme.brand), contentAlignment = Alignment.Center) {
+                                Text(unread.toString(), color = vm.theme.onBrand, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                             }
-                        } else if (!open && list.isNotEmpty()) {
-                            Text(list.size.toString(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else if (list.isNotEmpty()) {
+                            Text("${list.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp)
                         }
                         Spacer(Modifier.width(6.dp))
-                        Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
                     }
                     if (open) {
-                        if (list.isEmpty()) {
-                            Text(
-                                t("Ingen samtaler i dette prosjektet", "No chats in this project"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 40.dp, bottom = 8.dp),
-                            )
-                        }
-                        list.take(10).forEach { session ->
-                            SessionRow(vm, session, false, menuFor, onMenu, onRename, onDelete, cbClose)
+                        Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 10.dp)) {
+                            Box(Modifier.width(1.dp).height(1.dp).background(Color.Transparent))
+                            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                                if (list.isEmpty()) {
+                                    Text(
+                                        t("Ingen samtaler i dette prosjektet", "No chats in this project"),
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 8.dp, bottom = 6.dp),
+                                    )
+                                }
+                                list.take(10).forEach { session ->
+                                    SessionRow(vm, session, false, menuFor, onMenu, onRename, onDelete, cbClose)
+                                }
+                            }
                         }
                     }
                 }
             }
+            item { Spacer(Modifier.height(8.dp)) }
         }
-        DrawerFooter(vm, cb)
+        DrawerNav(
+            vm,
+            listOf(
+                NavItem("chat", t("Samtaler", "Chats"), Icons.Outlined.ChatBubbleOutline),
+                NavItem("projects", t("Prosjekter", "Projects"), Icons.Outlined.Folder),
+                NavItem("tools", t("Verkøy", "Tools"), Icons.Filled.Build),
+                NavItem("settings", t("Innst.", "Settings"), Icons.Filled.Settings),
+            ),
+            current = "projects",
+            cb = cb,
+        )
     }
 }
 
-/** Command field, pinned projects as tiles, active chats, PC status. */
+/** 3. Command field, pinned project tiles, active chats, bridge status. */
 @Composable
 internal fun DrawerWorkbench(
     vm: AppViewModel,
@@ -343,55 +419,70 @@ internal fun DrawerWorkbench(
 ) {
     val cb = DrawerCallbacks(cbClose, onNewChat, onPcs, onOpenScreen)
     var query by remember { mutableStateOf("") }
-    var project by remember { mutableStateOf<String?>(null) }
     val byProject = remember(vm.sessions) { vm.sessions.groupBy { it.projectName } }
-    val tiles = remember(byProject) {
-        byProject.keys.sortedByDescending { name -> byProject[name].orEmpty().maxOfOrNull { it.updatedAt } ?: 0L }.take(4)
+    val activeProject = remember(vm.activeFile, vm.sessions) {
+        vm.sessions.firstOrNull { it.file == vm.activeFile }?.projectName.orEmpty()
     }
-    val recent = remember(vm.sessions, query, project) {
-        vm.sessions.filter {
-            (project == null || it.projectName == project) && (query.isBlank() || it.title.contains(query, true))
-        }.sortedByDescending { it.updatedAt }.take(5)
+    val tiles = remember(byProject, activeProject) {
+        (listOfNotNull(activeProject.takeIf { it.isNotBlank() }) + byProject.keys)
+            .distinct()
+            .sortedByDescending { name -> byProject[name].orEmpty().maxOfOrNull { it.updatedAt } ?: 0L }
+            .take(4)
+    }
+    val recent = remember(vm.sessions, query) {
+        vm.sessions.filter { query.isBlank() || it.title.contains(query, true) }
+            .sortedByDescending { it.updatedAt }.take(5)
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         DrawerHead(vm, cb)
-        DrawerSearch(query, { query = it }, t("Søk eller hopp til …", "Search or jump to …"))
+        DrawerSearch(vm.theme, query, { query = it }, t("Hopp til …", "Jump to …"))
         SectionHeader(t("FESTEDE", "PINNED"))
         tiles.chunked(2).forEach { row ->
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 row.forEach { name ->
                     val list = byProject[name].orEmpty()
                     val unread = list.count { vm.isUnread(it) }
+                    val accent = projectAccent(name)
+                    val active = name == activeProject
                     Column(
-                        Modifier.weight(1f).height(58.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-                            .clickable { project = if (project == name) null else name }
+                        Modifier.weight(1f).height(60.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (active) accent.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .border(1.dp, if (active) accent.copy(alpha = 0.55f) else Color.Transparent, RoundedCornerShape(10.dp))
+                            .clickable { cb.onOpenScreen("projects") }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(vm.theme.brand))
+                            Box(Modifier.size(13.dp).clip(RoundedCornerShape(4.dp)).background(accent))
                             Spacer(Modifier.width(7.dp))
                             Text(
                                 name,
-                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.5.sp,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f, fill = false),
                             )
                             if (unread > 0) {
-                                Box(Modifier.size(5.dp).clip(CircleShape).background(vm.theme.brand))
+                                Spacer(Modifier.width(5.dp))
+                                Box(Modifier.size(15.dp).clip(CircleShape).background(vm.theme.brand), contentAlignment = Alignment.Center) {
+                                    Text(unread.toString(), color = vm.theme.onBrand, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         Text(
-                            if (list.size == 1) t("1 samtale", "1 chat") else t("${list.size} samtaler", "${list.size} chats"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            when {
+                                active -> t("${list.size} samtaler · aktiv nå", "${list.size} chats · active now")
+                                list.size == 1 -> t("1 samtale", "1 chat")
+                                else -> t("${list.size} samtaler", "${list.size} chats")
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -400,7 +491,7 @@ internal fun DrawerWorkbench(
         }
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp),
         ) {
             item { SectionHeader(t("AKTIVE SAMTALER", "ACTIVE CHATS")) }
             items(recent, key = { "w-${it.file}" }) { session ->
@@ -412,13 +503,30 @@ internal fun DrawerWorkbench(
                         t("Ingen samtaler ennå.", "No chats yet."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                     )
+                }
+            }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).clickable { cb.onOpenScreen("chat") },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(t("Se alle ${vm.sessions.size}", "See all ${vm.sessions.size}"), color = vm.theme.brand, fontSize = 12.sp)
                 }
             }
         }
         DrawerStatus(vm)
-        DrawerFooter(vm, cb)
+        DrawerNav(
+            vm,
+            listOf(
+                NavItem("chat", t("Hjem", "Home"), Icons.Outlined.Home),
+                NavItem("projects", t("Prosjekter", "Projects"), Icons.Outlined.Folder),
+                NavItem("routines", t("Rutiner", "Routines"), Icons.Filled.PlayCircle),
+                NavItem("settings", t("Innst.", "Settings"), Icons.Filled.Settings),
+            ),
+            current = "chat",
+            cb = cb,
+        )
     }
 }
-

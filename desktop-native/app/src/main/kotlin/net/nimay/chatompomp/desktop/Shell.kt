@@ -35,6 +35,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -104,7 +108,7 @@ import java.util.Locale
 // ------------------------------------------------------------------ tokens
 
 internal object Ui {
-    val SidebarWidth = 264.dp
+    val SidebarWidth = 300.dp
     val TopBarHeight = 56.dp
     val ContentMax = 760.dp
 
@@ -645,11 +649,11 @@ private fun SidebarClassic(
 internal fun SectionLabel(label: String, theme: ThemeSpec) {
     Text(
         label,
-        color = theme.muted,
+        color = theme.muted.copy(alpha = 0.8f),
         fontSize = 10.5.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+        letterSpacing = 0.9.sp,
+        modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 18.dp, bottom = 6.dp),
     )
 }
 
@@ -683,47 +687,80 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
     }
 }
 
+/**
+ * One chat row, exactly as in the mockups: title on top, then "project · time"
+ * where the project name keeps the accent colour it has everywhere else.
+ */
 @Composable
-internal fun SessionRow(vm: ChatViewModel, session: SessionInfo, active: Boolean, onOpen: () -> Unit = {}) {
+internal fun SessionRow(
+    vm: ChatViewModel,
+    session: SessionInfo,
+    active: Boolean,
+    showProject: Boolean = true,
+    showDot: Boolean = false,
+    onOpen: () -> Unit = {},
+) {
     val theme = vm.theme
     val hoverSource = rowHover()
     val hovered by hoverSource.collectIsHoveredAsState()
     val unread = vm.isUnread(session)
+    val accent = projectAccent(session.projectName)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(when { active -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                when {
+                    active -> theme.raised
+                    hovered -> theme.raised.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                },
+            )
+            .hoverable(hoverSource)
             .clickable { vm.openSession(session); onOpen() }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (showDot) {
+            Box(Modifier.size(5.dp).clip(CircleShape).background(if (unread) theme.brand else theme.muted.copy(alpha = 0.35f)))
+            Spacer(Modifier.width(8.dp))
+        }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (unread) {
-                    Box(Modifier.size(5.dp).clip(CircleShape).background(theme.brand))
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(
-                    session.title,
-                    color = if (active) theme.ink else theme.muted,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
             Text(
-                session.projectName,
-                color = theme.muted.copy(alpha = 0.75f),
-                fontSize = 11.sp,
+                session.title,
+                color = theme.ink.copy(alpha = if (active) 1f else 0.9f),
+                fontSize = 13.sp,
+                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (showProject) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        session.projectName,
+                        color = accent.copy(alpha = 0.95f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val when_ = relativeShort(session.updatedAt)
+                    if (when_.isNotBlank()) {
+                        Text(" · $when_", color = theme.muted.copy(alpha = 0.8f), fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
         }
-        Text(relative(session.updatedAt), color = theme.muted.copy(alpha = 0.7f), fontSize = 10.5.sp)
+        if (!showProject) {
+            Spacer(Modifier.width(8.dp))
+            Text(relativeShort(session.updatedAt), color = theme.muted.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
+        }
     }
 }
 
+/**
+ * The footer from the mockups: one row with Rutiner, Verkøy and Innst.
+ * "Verkøy" opens a small menu with the tool screens that used to be separate
+ * footer rows, so nothing became unreachable when the footer got its new shape.
+ */
 @Composable
 internal fun SidebarFooter(
     theme: ThemeSpec,
@@ -732,37 +769,66 @@ internal fun SidebarFooter(
     onSettings: () -> Unit,
     onPalette: () -> Unit,
 ) {
-    val items = listOf(
-        Triple("files", t("Filer", "Files"), Icons.Outlined.Folder),
-        Triple("git", t("Git", "Git"), Icons.Outlined.AccountTree),
-        Triple("terminal", t("Terminal", "Terminal"), Icons.Filled.Terminal),
-        Triple("devices", t("Enheter", "Devices"), Icons.Outlined.PhoneAndroid),
-    )
-    Column(Modifier.fillMaxWidth().background(theme.sidebar).padding(horizontal = 8.dp, vertical = 6.dp)) {
-        items.forEach { (id, label, icon) ->
-            FooterRow(theme, label, icon, selected = screen == id) { onGo(if (screen == id) "chat" else id) }
+    var toolsMenu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().height(46.dp)
+            .background(theme.sidebar)
+            .padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        FooterItem(theme, t("Rutiner", "Routines"), Icons.Outlined.NotificationsNone, selected = screen == "routines") {
+            onGo(if (screen == "routines") "chat" else "routines")
         }
-        FooterRow(theme, t("Innstillinger", "Settings"), Icons.Filled.Settings, selected = false) { onSettings() }
+        Box {
+            FooterItem(
+                theme,
+                t("Verkøy", "Tools"),
+                Icons.Outlined.Build,
+                selected = screen in setOf("files", "git", "terminal", "devices"),
+            ) { toolsMenu = true }
+            DropdownMenu(expanded = toolsMenu, onDismissRequest = { toolsMenu = false }) {
+                listOf(
+                    Triple("files", t("Filer", "Files"), Icons.Outlined.Folder),
+                    Triple("git", t("Git", "Git"), Icons.Outlined.AccountTree),
+                    Triple("terminal", t("Terminal", "Terminal"), Icons.Filled.Terminal),
+                    Triple("devices", t("Enheter", "Devices"), Icons.Outlined.PhoneAndroid),
+                ).forEach { (id, label, icon) ->
+                    DropdownMenuItem(
+                        text = { Text(label, fontSize = 12.5.sp) },
+                        leadingIcon = { Icon(icon, contentDescription = null, tint = theme.muted, modifier = Modifier.size(15.dp)) },
+                        onClick = { toolsMenu = false; onGo(id) },
+                    )
+                }
+            }
+        }
+        FooterItem(theme, t("Innst.", "Settings"), Icons.Filled.Settings, selected = false) { onSettings() }
     }
 }
 
 @Composable
-private fun FooterRow(theme: ThemeSpec, label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun FooterItem(
+    theme: ThemeSpec,
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     val hoverSource = rowHover()
     val hovered by hoverSource.collectIsHoveredAsState()
     Row(
-        Modifier.fillMaxWidth().height(30.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(when { selected -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent }).hoverable(hoverSource)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp),
+        Modifier.height(32.dp).clip(RoundedCornerShape(8.dp))
+            .background(when { selected -> theme.raised; hovered -> theme.raised.copy(alpha = 0.55f); else -> Color.Transparent })
+            .hoverable(hoverSource).clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = if (selected) theme.ink else theme.muted, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(9.dp))
-        Text(label, color = if (selected) theme.ink else theme.muted, fontSize = 12.5.sp)
+        Icon(icon, contentDescription = null, tint = if (selected) theme.ink else theme.muted, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = if (selected) theme.ink else theme.muted, fontSize = 11.5.sp, maxLines = 1)
     }
 }
+
 
 @Composable
 private fun ToolRail(theme: ThemeSpec, screen: String, onGo: (String) -> Unit) {
@@ -810,15 +876,20 @@ private fun CodexTopBar(
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            vm.activeTitle.ifBlank { t("Ny samtale", "New chat") },
-            color = theme.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-        if (project.isNotBlank()) {
-            Text("  ·  " + project, color = theme.muted, fontSize = 12.sp, maxLines = 1)
+        Column(Modifier.weight(1f)) {
+            Text(
+                vm.activeTitle.ifBlank { t("Ny samtale", "New chat") },
+                color = theme.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = buildList {
+                if (vm.activeModelName.isNotBlank()) add(vm.activeModelName)
+                if (vm.messages.isNotEmpty()) add(t("${vm.messages.size} meldinger", "${vm.messages.size} messages"))
+            }.joinToString(" · ")
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = theme.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Spacer(Modifier.weight(1f))
         IconButton(onClick = onPalette, modifier = Modifier.size(28.dp)) {
             Icon(Icons.Filled.Search, contentDescription = t("Søk (Ctrl+K)", "Search (Ctrl+K)"),
                 tint = theme.muted, modifier = Modifier.size(16.dp))
@@ -1495,12 +1566,9 @@ private fun CodexComposer(vm: ChatViewModel, onOpenModels: () -> Unit) {
                         ) {
                             Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    vm.activeModelName.ifBlank { t("Velg modell", "Choose model") },
+                                    t("Velg modell", "Choose model"),
                                     color = theme.muted, fontSize = 11.5.sp, maxLines = 1,
                                 )
-                                if (vm.thinkingLevel.isNotBlank()) {
-                                    Text(" · " + vm.thinkingLabel(vm.thinkingLevel), color = theme.muted, fontSize = 11.5.sp)
-                                }
                                 Spacer(Modifier.width(4.dp))
                                 Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = theme.muted, modifier = Modifier.size(13.dp))
                             }
@@ -1771,6 +1839,23 @@ private fun relative(ts: Long): String {
         minutes < 24 * 60 -> "${minutes / 60} t"
         else -> SimpleDateFormat("d.MM", Locale.getDefault()).format(Date(ts))
     }
+}
+
+/** Mockup wording: 16:41 today, «i går», «3 d», «27. nov» older. */
+@Composable
+private fun relativeShort(ts: Long): String {
+    if (ts <= 0) return ""
+    val now = System.currentTimeMillis()
+    val diff = now - ts
+    val minutes = diff / 60_000
+    if (minutes < 1) return t("nå", "now")
+    val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now))
+    val then = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(ts))
+    if (today == then) return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ts))
+    val yesterday = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(now - 86_400_000L))
+    if (then == yesterday) return t("i går", "yesterday")
+    if (minutes < 7 * 24 * 60) return t("${diff / 86_400_000L} d", "${diff / 86_400_000L} d")
+    return SimpleDateFormat("d. MMM", Locale.getDefault()).format(Date(ts))
 }
 
 private fun formatTokenCount(value: Int): String = when {
