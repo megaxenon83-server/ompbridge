@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.20.1";
+const VERSION = "2.20.2";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -4181,7 +4181,7 @@ function powershellPath() {
 /** Every omp.exe on the machine, with the project folder it runs in. */
 function listOmpAgents() {
   return new Promise((resolve) => {
-    const script = "Get-CimInstance Win32_Process -Filter \"Name='omp.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+    const script = "Get-CimInstance Win32_Process -Filter \"Name='omp.exe'\" | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress";
     execFile(powershellPath(), ["-NoProfile", "-NonInteractive", "-Command", script],
       { windowsHide: true, timeout: 8000 }, (error, stdout) => {
         if (error || !stdout) return resolve([]);
@@ -4189,12 +4189,60 @@ function listOmpAgents() {
           const parsed = JSON.parse(stdout);
           const list = Array.isArray(parsed) ? parsed : [parsed];
           return resolve(list.map((item) => {
-            const match = String(item.CommandLine || "").match(/--cwd\s+"?([^"]+)"?/);
-            return { pid: Number(item.ProcessId), cwd: match ? match[1].trim() : "" };
+            const command = String(item.CommandLine || "");
+            // The argument may be quoted or a single path token. Matching greedily
+            // ran on into the next quoted flag and produced a bogus cwd.
+            const match = command.match(/--cwd\s+(?:"([^"]+)"|(\S+))/);
+            const cwd = match ? String(match[1] || match[2] || '').trim() : "";
+            const worker = /__omp_worker_daemon/.test(command);
+            const bridgeOwned = /workspace-extension\.mjs|omp-recovery\.yml|OMPBridge[\\/]bridge/.test(command);
+            return {
+              pid: Number(item.ProcessId),
+              ppid: Number(item.ParentProcessId || 0),
+              cwd,
+              worker,
+              bridgeOwned,
+            };
           }));
         } catch { resolve([]); }
       });
   });
+}
+
+/**
+ * One definition of which omp.exe processes belong to the bridge, shared by the
+ * doctor and «Rydd opp» so they can never disagree again.
+ *
+ * ours    — a live runtime child, a child of this process, an OMP worker daemon,
+ *           or an agent whose cwd matches a live runtime.
+ * orphan  — ours, but no runtime needs it (a leftover after a restart or a
+ *           duplicate agent for the same folder).
+ * foreign — started by the user (OMP Desktop, a terminal); never touched and
+ *           never reported as a problem.
+ */
+async function ompAgentDiagnosis() {
+  const agents = await listOmpAgents();
+  const live = [...runtimes.values()];
+  const protectedPids = new Set(live.map((runtime) => Number(runtime.child?.pid || 0)).filter(Boolean));
+  const orphans = [];
+  const inUse = [];
+  const foreign = [];
+  for (const agent of agents) {
+    // A bridge agent always carries one of the bridge's own config paths; that is
+    // what separates it from an OMP session the user started themselves.
+    const byBridgeSignature = agent.bridgeOwned === true;
+    const oursByPid = protectedPids.has(agent.pid) || agent.ppid === process.pid || protectedPids.has(agent.ppid) || byBridgeSignature;
+    const ours = oursByPid || agent.worker;
+    const inUseByPid = protectedPids.has(agent.pid) || (agent.worker && protectedPids.has(agent.ppid));
+    if (!ours) {
+      foreign.push(agent);
+    } else if (inUseByPid) {
+      inUse.push(agent);
+    } else {
+      orphans.push(agent);
+    }
+  }
+  return { agents, orphans, inUse, foreign, protectedPids };
 }
 
 /** The checks behind Settings → Drift. Each one says what is wrong and how to fix it. */
@@ -4240,11 +4288,11 @@ async function doctorChecks() {
   push("disk", free == null ? true : freeGb > 2, "Ledig diskplass",
     freeGb == null ? "ukjent" : freeGb.toFixed(1) + " GB", "Frigjør plass; logger og modeller trenger rom.");
 
-  const agents = await listOmpAgents();
-  const live = [...runtimes.values()];
-  const orphans = agents.filter((agent) => agent.cwd && !live.some((runtime) => samePath(runtime.cwd, agent.cwd)));
-  push("agents", orphans.length === 0, "OMP-agenter",
-    orphans.length === 0 ? agents.length + " aktive" : orphans.length + " foreldreløse",
+  const diagnosis = await ompAgentDiagnosis();
+  push("agents", diagnosis.orphans.length === 0, "OMP-agenter",
+    diagnosis.orphans.length === 0
+      ? diagnosis.inUse.length + " aktive" + (diagnosis.foreign.length ? " · " + diagnosis.foreign.length + " andre" : "")
+      : diagnosis.orphans.length + " foreldreløse",
     "Kjør «Rydd opp» i Drift for å avslutte dem.");
 
   push("token", String(CONFIG.token || "").length === 64, "Paringsnøkkel",
@@ -7186,23 +7234,22 @@ async function handle(req, res) {
       }
       case "POST /api/maintenance/cleanup": {
         try {
-          const agents = await listOmpAgents();
-          const live = [...runtimes.values()];
-          // Protect the agents the bridge itself is driving. Matching on the
-          // cwd alone is not enough: a runtime can be created between listing
-          // and killing, and then a live agent dies mid-turn (backend_exit).
-          const protectedPids = new Set(live.map((runtime) => Number(runtime.child?.pid || 0)).filter(Boolean));
+          const diagnosis = await ompAgentDiagnosis();
           const removed = [];
-          for (const agent of agents) {
-            if (protectedPids.has(agent.pid)) continue;
-            if (!agent.cwd || live.some((runtime) => samePath(runtime.cwd, agent.cwd))) continue;
+          for (const agent of diagnosis.orphans) {
             try {
               process.kill(agent.pid, "SIGKILL");
               removed.push({ pid: agent.pid, cwd: agent.cwd });
             } catch {}
           }
           if (removed.length) log("info", "Ryddet " + removed.length + " foreldreløs(e) OMP-agent(er)");
-          return json(res, 200, { ok: true, removed, kept: agents.length - removed.length, at: Date.now() });
+          return json(res, 200, {
+            ok: true,
+            removed,
+            kept: diagnosis.inUse.length,
+            foreign: diagnosis.foreign.length,
+            at: Date.now(),
+          });
         } catch (error) {
           return json(res, 500, { ok: false, error: String(error?.message || error) });
         }
