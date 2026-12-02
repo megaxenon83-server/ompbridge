@@ -12,11 +12,11 @@ Use Oh My Pi on Windows and continue the same project conversation on Android. O
 
 | Component | What it does |
 | --- | --- |
-| [OMP Bridge 2.19.5 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.19.5/OMP-Bridge-Setup-2.19.5.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. Can install Oh My Pi (OMP) for you. |
-| [OMP Desktop 0.16.4 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.19.5/OMP-Desktop-Setup-0.16.4-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
-| [OMP Desktop 0.16.4 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.19.5/OMP-Desktop-0.16.4-win-x64.zip) | Portable ZIP. Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
-| [Chat OMP OMP 1.5.6 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.19.5/Chat-OMP-OMP-Native-1.5.6.apk) | Continue conversations, review edits, and manage project folders from your phone. |
-| [SHA256SUMS.txt](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.19.5/SHA256SUMS.txt) | Checksums for every file above. |
+| [OMP Bridge 2.20.0 for Windows](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.20.0/OMP-Bridge-Setup-2.20.0.exe) | Connects Windows and Android. Starts automatically when you sign in to Windows. Can install Oh My Pi (OMP) for you. |
+| [OMP Desktop 0.17.0 Windows installer](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.20.0/OMP-Desktop-Setup-0.17.0-win-x64.exe) | Installs and upgrades the desktop app. Optional desktop shortcut and sign-in launch. |
+| [OMP Desktop 0.17.0 for Windows x64](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.20.0/OMP-Desktop-0.17.0-win-x64.zip) | Portable ZIP. Run OMP in project workspaces, preview changes, and pair Android with a one-time QR code. |
+| [Chat OMP OMP 1.6.0 for Android](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.20.0/Chat-OMP-OMP-Native-1.6.0.apk) | Continue conversations, review edits, and manage project folders from your phone. |
+| [SHA256SUMS.txt](https://github.com/megaxenon83-server/ompbridge/releases/download/omp-bridge-2.20.0/SHA256SUMS.txt) | Checksums for every file above. |
 | [All releases](https://github.com/megaxenon83-server/ompbridge/releases/latest) | Previous versions and the source archive. |
 
 Bridge and the Windows installers are in [windows](windows), OMP Desktop in [desktop-native](desktop-native), Chat OMP OMP for Android in [android-native](android-native), and the Docker relay in [chatompompwol](chatompompwol). See the [build instructions](docs/BUILDING.md) and the [release procedure](RELEASE.md).
