@@ -189,6 +189,25 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
 - **Gjenstår:** maskinvaredifferensiering på fysisk AMD/Intel/CPU-maskin (B580-maskinen er ikke
   tilgjengelig ennå: Wake-on-LAN-oppsettet peker på denne PC-ens egen MAC).
 
+## Stående rutine: publiser hver grønne bygging og hold denne PC-en oppdatert
+
+Eierens instruks (2026-12-02): **hver gang en bygging er grønn skal den publiseres**, og denne PC-en
+skal alltid kjøre nyeste bridge og OMP Desktop. Rutinen som følges:
+
+1. Full deterministisk suite grønn (`node test/run-all.mjs`) — ingen publisering uten.
+2. Versjonsbump i bridge (`omp-bridge.mjs`, `package.json`, `Setup.iss`), Desktop (`APP_VERSION`) og
+   Android (`versionCode`/`versionName`).
+3. Bygg bridge-installer, Desktop-installer + zip og **signert** release-APK (samme sertifikat
+   `3c91e9be…cf1f`), monter `C:\Prosjekter\Inkling\release\<versjon>` med `SHA256SUMS.txt` og
+   kildezip.
+4. Oppdater README-tabellen til den nye taggen, commit og push.
+5. `scripts/publish-release.mjs --push` (verifiserer hver asset med HTTP-kontroll), rett utgivelsestittelen
+   til norske tegn om nødvendig.
+6. Installer ny bridge og ny Desktop på denne PC-en og verifiser at installert fil er identisk med
+   bygget (SHA-256), og at `/api/health` svarer med ny versjon.
+
+Status 2026-12-02: bridge **2.19.5** (live), Desktop **0.16.4** (installert, SHA-256 lik bygget),
+Android **1.5.6 (78)** publisert. Ingen fysisk telefon tilkoblet (adb viser to Quest 3-hodesett).
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |
