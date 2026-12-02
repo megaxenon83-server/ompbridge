@@ -750,6 +750,19 @@ class ChatViewModel {
             }
             "turn_settled" -> {
                 turnBusyNotice = ""
+                val settledReason = frame.optString("reason")
+                val settledWhy = when (settledReason) {
+                    "hang" -> tr("OMP sluttet å svare, så turen ble avsluttet.", "OMP stopped responding, so the turn was ended.")
+                    "stale" -> tr("OMP ga ikke livstegn, så turen ble avsluttet.", "OMP stopped reporting, so the turn was ended.")
+                    "abort_failed" -> tr("Avbruddet fikk ikke svar fra OMP, så turen ble avsluttet.", "The abort got no answer from OMP, so the turn was ended.")
+                    "abort_preparing" -> tr("Turen ble avbrutt mens modellen ble lastet.", "The turn was aborted while the model was loading.")
+                    "not_invoked" -> tr("OMP startet aldri turen. Prøv igjen.", "OMP never started the turn. Try again.")
+                    "prompt_failed" -> tr("Meldingen nådde ikke OMP. Prøv igjen.", "The message never reached OMP. Try again.")
+                    "retry_failed" -> tr("Nytt forsøk feilet. Prøv igjen.", "The retry failed. Try again.")
+                    "regenerate_failed" -> tr("Regenereringen feilet. Prøv igjen.", "Regenerating failed. Try again.")
+                    else -> ""
+                }
+                if (settledWhy.isNotBlank() && frame.optBoolean("ok") == false) noticeText = settledWhy
                 // Every turn ends here, including stop, loop guard and hangs —
                 // paths that never produce agent_end/session_settled.
                 busy = false

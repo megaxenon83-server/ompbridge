@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.19.4";
+const VERSION = "2.19.5";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -2494,12 +2494,12 @@ class OmpRuntime {
         const previous = this.assistantBlocks[index];
         this.assistantBlocks[index] = { type: kind, [field]: (previous?.[field] || "") + event.delta };
       }
-      if (type === "message_delta" && typeof event.delta === "string" && event.delta) {
+      if (type === "message_delta" && kind === "text" && typeof event.delta === "string" && event.delta) {
         this.loopText = ((this.loopText || "") + event.delta).slice(-20000);
         const now = Date.now();
         if (now - (this.lastLoopCheckAt || 0) > 2500) {
           this.lastLoopCheckAt = now;
-          const hit = findRepetition(this.loopText) || findNearDuplicate(this, this.loopText);
+          const hit = findRepetition(this.loopText);
           if (hit) loopAbort(this, hit);
         }
       }
@@ -2552,6 +2552,12 @@ class OmpRuntime {
         noteTurnActivity(this, "prefill", "");
       } else if (frame.type === "message_end" && frame.message?.role === "assistant") {
         noteTurnActivity(this, "thinking", "");
+        // A loop that arrives faster than the 2.5 s interval would never be seen
+        // while streaming, so the finished message is checked as well.
+        if (!this.loopGuard || Date.now() - this.loopGuard.at >= 15000) {
+          const hit = findRepetition(this.loopText || "");
+          if (hit) loopAbort(this, hit);
+        }
       } else if (frame.type === "message_end" && frame.message?.role === "user") {
         noteTurnActivity(this, "prefill", "");
       }

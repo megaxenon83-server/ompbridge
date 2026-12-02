@@ -380,6 +380,28 @@ async function testToolLoopGuard() {
   check("ingen løkkevarsel ved ulike argumenter", !falseGuard);
 }
 
+async function testTextRepetition() {
+  section("9c. Tekstgjentakelse: vanlig langt svar og resonnering slipper gjennom");
+  // A long answer that quotes a file listing (one line six times) is not a loop.
+  const longFrom = events.length;
+  const longTurn = await promptAndSettle("[text-long] Skriv en lang forklaring", 25000);
+  check("langt svar med gjentatte linjer fullfører", !!longTurn.settled, JSON.stringify(longTurn.response.body));
+  check("ingen løkkevarsel for vanlig tekst", !(await waitFor((event) => event.type === "loop_guard", 800, longFrom)));
+
+  // Reasoning may repeat itself; the answer is what matters.
+  const thinkFrom = events.length;
+  const thinkTurn = await promptAndSettle("[think-repeat] Tenk høyt", 25000);
+  check("gjentatt resonnering stopper ikke turen", !!thinkTurn.settled);
+  check("ingen løkkevarsel for resonnering", !(await waitFor((event) => event.type === "loop_guard", 800, thinkFrom)));
+
+  // A real text loop must still be stopped.
+  const loopFrom = events.length;
+  const response = await prompt("[text-loop] Skriv noe");
+  const guard = await waitFor((event) => event.type === "loop_guard", 15000, loopFrom);
+  check("ekte tekstløkke stoppes", !!guard);
+  check("løkkevakten sier hva som gjentok seg", (guard?.kind || "") !== "", guard?.kind);
+  await waitSettleToken(await turnTokenOf(response), 8000);
+}
 async function testHangDetection() {
   section("8. Heng: aktivitetsbasert gjenoppretting");
   const from = events.length;
@@ -551,6 +573,7 @@ async function main() {
     await testErrorFrame();
     await testLoopGuard();
   await testToolLoopGuard();
+  await testTextRepetition();
     await testHangDetection();
     await testRetry();
     await testAbortEcho();

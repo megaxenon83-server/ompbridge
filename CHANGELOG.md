@@ -1,3 +1,27 @@
+## Bridge 2.19.5 / Desktop 0.16.4 / Android 1.5.6 (ikke publisert) — tekstløkkevakten drepte lange, gyldige svar
+
+Etter at verktøyløkkevakten ble rettet i 2.19.3 fortsatte noen turer å stoppe med «Interrupted by user».
+Loggen viste at det var **tekst**-vakten, ikke verktøyvakten:
+
+- `04:44:41 Løkke oppdaget (blokk x3)` etter 429 s, 62 verktøykall
+- `11:10:17 Løkke oppdaget (linje x6)` etter 456 s, 43 verktøykall
+
+To feil gjorde at den slo til på helt vanlige svar:
+
+1. **Resonnering ble talt som svartekst.** `message_delta` fra `thinking_delta` gikk i samme buffer som
+   svaret, så en modell som tenker i gjentatte vendinger («jeg må sjekke …») utløste linjeregelen.
+2. **Terskelen var alt for lav.** En linje på 24 tegn som gjentas 6 ganger er sant i ethvert langt svar
+   som siterer kode, en filliste eller en tabell. Blokkregelen krevde bare 120 tegn.
+
+Rettet: bare **svartekst** teller; en linje må være 80+ tegn, gjentas minst 8 ganger **og** dominere de
+siste 60 linjene; en blokk må være 600+ tegn og identisk tre ganger på rad. Gjentakelse sjekkes også når
+en melding fullføres, ikke bare hvert 2,5 sekund.
+
+I tillegg viser begge appene nå **hvorfor** en tur ble avsluttet (`hang`, `stale`, `prompt_failed`, …) i
+stedet for at turen bare forsvinner.
+
+Tester: løkkevakt-enhet **29/29** (nye: gjentatte linjer i lang forklaring, korte linjer, stor blokk 3×),
+turn-suiten **95/95** (nye scenarier `[text-long]`, `[think-repeat]`, `[text-loop]`), hele suiten grønn.
 ## Bridge 2.19.4 / Desktop 0.16.2 / Android 1.5.4 — tok/s tilbake for lokale servere
 
 - Telemetripollingen som gir appene tok/s krevde `origin` på den residente modellen, men

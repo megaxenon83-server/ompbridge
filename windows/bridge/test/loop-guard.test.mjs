@@ -28,18 +28,19 @@ const section = (title) => console.log(`\n${title}`);
 
 section("1. Eksakt gjentakelse");
 {
-  // The detector looks for identical runs of 120+ characters, so the repeating
+  // The detector looks for identical runs of 600+ characters, so the repeating
   // unit itself has to be at least that long.
-  const block = "Modellen skriver den samme lange setningen om og om igjen uten å komme videre i oppgaven, og den fortsetter å skrive den samme setningen i det uendelige. ";
-  const looping = block.repeat(8);
+  const block = "Modellen skriver den samme lange setningen om og om igjen uten å komme videre i oppgaven, og den fortsetter å skrive den samme setningen i det uendelige. ".repeat(6);
+  const looping = block.repeat(3);
   const hit = guard.findRepetition(looping);
   check("3× samme blokk (periode ≥120) oppdages", hit?.kind === "blokk", JSON.stringify(hit));
   check("blokken rapporterer periode-sample", typeof hit?.sample === "string" && hit.sample.length > 20);
 }
 {
-  const block = "Modellen skriver den samme lange setningen om og om igjen uten å komme videre i oppgaven, og den fortsetter å skrive den samme setningen i det uendelige. ";
-  const twice = "Innledning. " + block.repeat(2);
-  check("2× samme blokk gir ikke treff", guard.findRepetition(twice) === null);
+  const block = "Modellen skriver den samme lange setningen om og om igjen uten å komme videre i oppgaven, og den fortsetter å skrive den samme setningen i det uendelige. ".repeat(6);
+  // Two identical blocks with different content between them are not a loop.
+  const twice = "Innledning. " + block + "Mellomstykke med andre ord som beskriver noe helt annet, og som er langt nok til å bryte mønsteret mellom de to blokkene. " + block;
+  check("to like blokker med ulikt innhold mellom gir ikke treff", guard.findRepetition(twice) === null);
 }
 {
   // A single short unit repeated forever is still a loop: the identical run is
@@ -153,6 +154,38 @@ section("4. Legitim kode og prosa skal ikke stoppes");
 {
   check("normalisering beholder æøå og fjerner tegn",
     guard.normalizeWords("Hæ? Øl og Ål!").join(" ") === "hæ øl og ål");
+}
+
+section("6. Tekstgjentakelse: bare ekte løkker");
+{
+  // A long answer that quotes code or a file listing repeats lines; that is not a loop.
+  const longLine = '- "res://assets/audio/explosion_impact_heavy_01.ogg" er lastet i AudioManager.gd';
+  const paragraphs = [];
+  for (let i = 0; i < 12; i += 1) {
+    paragraphs.push(`Avsnitt ${i}: dette er en helt vanlig forklaring på hvordan koden henger sammen, med nok tekst til å være realistisk.`);
+    if (i % 2 === 0) paragraphs.push(longLine);
+  }
+  const busy = paragraphs.join("\n");
+  check("gjentatte linjer i en lang forklaring er ikke en løkke", guard.findRepetition(busy) === null);
+}
+{
+  // The same long line eight times in a row *is* a loop.
+  const line = "Dette er nøyaktig den samme lange linjen som modellen skriver om og om igjen i stedet for å fullføre oppgaven sin.";
+  const looping = Array.from({ length: 10 }, () => line).join("\n");
+  const hit = guard.findRepetition(looping);
+  check("samme lange linje mange ganger oppdages", hit?.kind === "linje", JSON.stringify(hit));
+}
+{
+  // A short line repeated a lot carries no signal (tables, fences, bullets).
+  const short = Array.from({ length: 30 }, () => "| --- | --- |").join("\n");
+  check("korte linjer alene utløser ikke vakten", guard.findRepetition(short) === null);
+}
+{
+  // 600+ characters repeated three times in a row is a hard loop.
+  const big = "Modellen gjentar en hel seksjon med tekst, og denne seksjonen er lang nok til at tre like på rad ikke kan være tilfeldig. ".repeat(6);
+  const looping = (big + "\n").repeat(3);
+  const hit = guard.findRepetition(looping);
+  check("stor blokk tre ganger oppdages", hit?.kind === "blokk", JSON.stringify(hit));
 }
 
 // ---------------------------------------------------------------------------

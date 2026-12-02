@@ -23,25 +23,36 @@ function jaccard(a, b) {
   return shared / (a.size + b.size - shared);
 }
 
-/** Exact repetition: last 3 x period characters identical, or one line repeated 6+ times. */
+/**
+ * A real text loop: the model repeats a long line many times, or the same big
+ * block three times in a row.
+ *
+ * Regression: the old rule fired on a 24-character line repeated six times,
+ * which happens in any long answer that quotes code, a file listing or a table —
+ * and it killed productive turns after several minutes. A line now has to be
+ * long (80+), repeat at least eight times AND dominate the recent output; a block
+ * has to be at least 600 characters and identical three times in a row.
+ */
 function findRepetition(text) {
   if (typeof text !== "string" || text.length < 900) return null;
   const tail = text.slice(-9000);
-  const lines = tail.split("\n").map((line) => line.trim()).filter((line) => line.length > 24);
-  if (lines.length >= 9) {
+  const lines = tail.split("\n").map((line) => line.trim()).filter((line) => line.length >= 80);
+  if (lines.length >= 8) {
     const counts = new Map();
     for (const line of lines) counts.set(line, (counts.get(line) || 0) + 1);
+    const recent = lines.slice(-60);
     for (const [line, count] of counts) {
-      if (count >= 6) return { kind: "linje", count, sample: line.slice(0, 120) };
+      if (count < 8) continue;
+      const share = recent.filter((entry) => entry === line).length / recent.length;
+      if (share >= 0.5) return { kind: "linje", count, sample: line.slice(0, 120) };
     }
   }
-  const maxPeriod = Math.min(1800, Math.floor(tail.length / 3));
-  for (let period = 120; period <= maxPeriod; period += 1) {
+  const maxPeriod = Math.min(4000, Math.floor(tail.length / 3));
+  for (let period = 600; period <= maxPeriod; period += 1) {
     const a = tail.slice(-period);
     const b = tail.slice(-2 * period, -period);
-    if (a !== b) continue;
     const c = tail.slice(-3 * period, -2 * period);
-    if (b === c) return { kind: "blokk", count: 3, sample: a.slice(0, 120) };
+    if (a === b && b === c) return { kind: "blokk", count: 3, sample: a.slice(0, 120) };
   }
   return null;
 }

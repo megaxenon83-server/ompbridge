@@ -134,7 +134,7 @@ function tokenTurn() {
 
 function handlePrompt(frame) {
   const message = String(frame.message || "");
-        const tag = (message.match(/\[(tool-loop|tool-many|fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo|prefill)\]/) || [])[1] || "fast";
+        const tag = (message.match(/\[(text-long|think-repeat|text-loop|tool-loop|tool-many|fast|slow|hang|late-ack|straggler|tool|error|quiet|loop|abort-echo|prefill)\]/) || [])[1] || "fast";
   trace(`prompt ${tag}`);
   stopGeneration();
   aborted = false;
@@ -229,6 +229,83 @@ function handlePrompt(frame) {
           assistantMessageEvent: { type: "text_delta", delta: "Ferdig lest.", contentIndex: 0 } });
         emit({ type: "message_end", messageId: "tm",
           message: { role: "assistant", content: [{ type: "text", text: "Ferdig lest." }], stopReason: "end" } });
+        emit({ type: "agent_end", isTerminal: true });
+        emit({ type: "session_settled" });
+      });
+      break;
+    }
+    case "text-long": {
+      // A long, busy answer that quotes a file listing: one line repeats six
+      // times. That used to kill the turn; it must not.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      emit({ type: "message_start", messageId: "tl2", message: { role: "assistant", content: [] } });
+      const quoted = '- "res://assets/audio/explosion_impact_heavy_01.ogg" lastet i AudioManager.gd';
+      const parts = [];
+      for (let i = 0; i < 10; i += 1) {
+        parts.push(`Avsnitt ${i}: dette er en helt vanlig forklaring med nok tekst til å være realistisk for en lang oppgave.`);
+        if (i % 2 === 0) parts.push(quoted);
+      }
+      const body = parts.join("\n");
+      later(120, () => emit({
+        type: "message_update", messageId: "tl2",
+        assistantMessageEvent: { type: "text_delta", delta: body, contentIndex: 0 },
+      }));
+      later(400, () => {
+        emit({ type: "message_end", messageId: "tl2",
+          message: { role: "assistant", content: [{ type: "text", text: body }], stopReason: "end" } });
+        emit({ type: "agent_end", isTerminal: true });
+        emit({ type: "session_settled" });
+      });
+      break;
+    }
+    case "think-repeat": {
+      // Reasoning is allowed to repeat itself; only the answer is checked.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      emit({ type: "message_start", messageId: "tr2", message: { role: "assistant", content: [] } });
+      const thought = "Jeg må sjekke hvilke filer som finnes i prosjektet før jeg leser dem, og deretter lese dem i riktig rekkefølge. ";
+      for (let i = 0; i < 14; i += 1) {
+        later(60 * i + 40, () => emit({
+          type: "message_update", messageId: "tr2",
+          assistantMessageEvent: { type: "thinking_delta", delta: thought, contentIndex: 0 },
+        }));
+      }
+      later(1200, () => {
+        emit({ type: "message_update", messageId: "tr2",
+          assistantMessageEvent: { type: "text_delta", delta: "Ferdig tenkt.", contentIndex: 1 } });
+        emit({ type: "message_end", messageId: "tr2",
+          message: { role: "assistant", content: [{ type: "text", text: "Ferdig tenkt." }], stopReason: "end" } });
+        emit({ type: "agent_end", isTerminal: true });
+        emit({ type: "session_settled" });
+      });
+      break;
+    }
+    case "text-loop": {
+      // The answer itself repeats one big block until it is stopped.
+      respond(frame.id, { agentInvoked: true });
+      busy = true;
+      emit({ type: "agent_start" });
+      emit({ type: "message_start", messageId: "tl3", message: { role: "assistant", content: [] } });
+      const chunk = "Modellen skriver den samme seksjonen med tekst om og om igjen, og denne seksjonen er lang nok til at tre like på rad ikke kan være tilfeldig. ".repeat(7);
+      for (let i = 0; i < 4; i += 1) {
+        later(300 * i + 100, () => emit({
+          type: "message_update", messageId: "tl3",
+          assistantMessageEvent: { type: "text_delta", delta: chunk + "\n", contentIndex: 0 },
+        }));
+      }
+      // The loop still ends with a message; the guard must catch it either while
+      // streaming or when the message completes.
+      later(1500, () => emit({
+        type: "message_end", messageId: "tl3",
+        message: { role: "assistant", content: [{ type: "text", text: chunk }], stopReason: "end" },
+      }));
+      // Leave the fake ready for the next prompt: the bridge has already settled
+      // this turn, so these frames are stragglers there.
+      later(1700, () => {
+        busy = false;
         emit({ type: "agent_end", isTerminal: true });
         emit({ type: "session_settled" });
       });

@@ -937,6 +937,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             "turn_settled" -> {
                    turnBusyNotice = ""
+                // Say why a turn ended when it was not a normal answer: a silent
+                // stop is what makes the app feel broken.
+                val settledWhy = when (frame.optString("reason")) {
+                    "hang" -> tr("OMP sluttet å svare, så turen ble avsluttet.", "OMP stopped responding, so the turn was ended.")
+                    "stale" -> tr("OMP ga ikke livstegn, så turen ble avsluttet.", "OMP stopped reporting, so the turn was ended.")
+                    "abort_failed" -> tr("Avbruddet fikk ikke svar fra OMP, så turen ble avsluttet.", "The abort got no answer from OMP, so the turn was ended.")
+                    "abort_preparing" -> tr("Turen ble avbrutt mens modellen ble lastet.", "The turn was aborted while the model was loading.")
+                    "not_invoked" -> tr("OMP startet aldri turen. Prøv igjen.", "OMP never started the turn. Try again.")
+                    "prompt_failed" -> tr("Meldingen nådde ikke OMP. Prøv igjen.", "The message never reached OMP. Try again.")
+                    "retry_failed" -> tr("Nytt forsøk feilet. Prøv igjen.", "The retry failed. Try again.")
+                    "regenerate_failed" -> tr("Regenereringen feilet. Prøv igjen.", "Regenerating failed. Try again.")
+                    else -> ""
+                }
+                if (settledWhy.isNotBlank() && !frame.optBoolean("ok", true)) noticeText = settledWhy
                 // Every turn ends with this frame, including the ones that never
                 // get agent_end/session_settled (stop, loop guard, hang). The
                 // spinner used to keep running when a terminal frame went missing.
