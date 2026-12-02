@@ -36,10 +36,30 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.20.2";
+const VERSION = "2.20.3";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
+/**
+ * OMP answers an abort with a terminal frame (agent_end/session_settled). If the
+ * user sends the next message immediately, that echo lands inside the new turn and
+ * used to settle it as «agent_end» with no answer. Recording the abort lets the
+ * terminal-frame handler ignore an echo that arrives before the turn has produced
+ * anything.
+ */
+function noteAbort(runtime) {
+  if (!runtime) return;
+  runtime.abortEcho = { at: Date.now() };
+}
+
+function isAbortEcho(runtime) {
+  const echo = runtime?.abortEcho;
+  const turn = runtime?.turn;
+  if (!echo || !turn) return false;
+  if (Date.now() - echo.at > 3000) return false;
+  if (turn.openedAt < echo.at) return false;
+  return turn.chars === 0 && turn.toolCalls === 0 && turn.thinkingChars === 0;
+}
 function finishTurn(runtime, anchorToolId) {
   if (!turnChanges.isActive(runtime)) return;
   // A snapshot walks the whole workspace and diffs every changed file, so it is
@@ -2402,7 +2422,11 @@ class OmpRuntime {
       settleTurn(this, frame.type, { changes: "finish", ok: false });
     }
     if (TURN_TERMINAL_FRAMES.has(frame.type)) {
-      settleTurn(this, frame.type, { ok: frame.type !== "agent_end" || frame.stopReason !== "error" });
+      if (isAbortEcho(this)) {
+        log("debug", `Ignorerte ${frame.type}: ekko av en avbrutt tur, ikke denne.`);
+      } else {
+        settleTurn(this, frame.type, { ok: frame.type !== "agent_end" || frame.stopReason !== "error" });
+      }
     }
     switch (frame.type) {
       case "ready": {
@@ -3452,7 +3476,7 @@ function loopAbort(runtime, hit) {
   }
   log("warn", `Løkke oppdaget (${hit.kind} x${hit.count}) i ${runtime.cwd} – avbryter svaret.`);
   settleTurn(runtime, "loop_guard", { changes: "cancel", ok: false });
-  try { runtime.rpc("abort", {}, 15000); } catch {}
+  noteAbort(runtime); try { runtime.rpc("abort", {}, 15000); } catch {}
   runtime.broadcast({
     type: "loop_guard",
     cwd: runtime.cwd,
@@ -3620,7 +3644,7 @@ async function watchdogTick() {
       canRetry: !!runtime.lastPrompt, prompt: runtime.lastPrompt,
       message: "OMP sluttet å svare. Turen er avsluttet slik at du kan prøve igjen.",
     });
-    try { await runtime.rpc("abort", {}, 10000); } catch {}
+    noteAbort(runtime); try { await runtime.rpc("abort", {}, 10000); } catch {}
     runtime.refreshState?.().catch(() => {});
   }
 }
@@ -3762,7 +3786,7 @@ async function clearStaleTurn(runtime, minQuietMs = TURN_SLOW_MS) {
   runtime.broadcast({ type: "turn_stalled", cwd: runtime.cwd, sessionFile: runtime.sessionFile,
     token: turn.token, idleMs: target.idleMs, reason: "stale", autoCleared: true,
     canRetry: !!runtime.lastPrompt, prompt: runtime.lastPrompt });
-  try { await runtime.rpc("abort", {}, 15000); } catch {}
+  noteAbort(runtime); try { await runtime.rpc("abort", {}, 15000); } catch {}
   try { await runtime.refreshState(); } catch {}
   return true;
 }
@@ -7220,7 +7244,7 @@ async function handle(req, res) {
               try { runtime.write({ type: "extension_ui_response", id, cancelled: true }); } catch {}
             }
             runtime.pendingUi?.clear();
-            await runtime.rpc("abort", {}, 15000).catch(() => {});
+            noteAbort(runtime); await runtime.rpc("abort", {}, 15000).catch(() => {});
             settleTurn(runtime, "abort_all", { changes: "cancel", ok: false });
             runtime.broadcast({ type: "ui_cancel", cwd: runtime.cwd, targetId: "" });
             stopped.push(runtime.cwd);
@@ -7776,7 +7800,7 @@ async function handle(req, res) {
           return false;
         });
         try {
-          await runtime.rpc("abort", {}, 30000);
+          noteAbort(runtime); await runtime.rpc("abort", {}, 30000);
         } catch (error) {
           // Still wedged: stop the child so the next request spawns a fresh
           // OMP process instead of piling up timeouts.

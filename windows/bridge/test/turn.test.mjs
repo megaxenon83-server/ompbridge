@@ -401,6 +401,9 @@ async function testTextRepetition() {
   check("ekte tekstløkke stoppes", !!guard);
   check("løkkevakten sier hva som gjentok seg", (guard?.kind || "") !== "", guard?.kind);
   await waitSettleToken(await turnTokenOf(response), 8000);
+  // Let the abort echo land before the next section, the same way section 9 does.
+  const after = await promptAndSettle("[fast] Etter tekstløkke");
+  check("ny melding godtas etter tekstløkke", after.response.status === 200, JSON.stringify(after.response.body));
 }
 async function testHangDetection() {
   section("8. Heng: aktivitetsbasert gjenoppretting");

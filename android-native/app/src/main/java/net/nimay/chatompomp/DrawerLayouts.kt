@@ -321,6 +321,9 @@ internal fun DrawerProjectFirst(
             state = rememberLazyListState(),
             modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 2.dp),
         ) {
+            // First item must not be the recent rows themselves; as the very first
+            // lazy items they were measured to zero height on the device.
+            item(key = "recent-gap") { Spacer(Modifier.height(2.dp)) }
             if (recent.isNotEmpty() && query.isBlank()) {
                 items(recent, key = { "r-${it.file}" }) { session ->
                     // Same wrapping as the project tree rows; a bare row inside a lazy

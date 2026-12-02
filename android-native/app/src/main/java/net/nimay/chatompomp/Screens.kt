@@ -318,8 +318,15 @@ fun MainApp(vm: AppViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
+        // A light scrim left the chat's + button visible beside the drawer.
+        scrimColor = Color.Black.copy(alpha = 0.72f),
         drawerContent = {
-            ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                // The mockup drawer covers almost the whole screen; the default 360 dp
+                // left the chat's + button visible in the sliver at the right edge.
+                modifier = Modifier.fillMaxWidth(0.94f),
+            ) {
                 DrawerContent(vm, drawerState, scope, onOpenScreen = { screen = it }, onNewChat = { showNewChat = true }, onPcs = { showPcs = true })
             }
         },
