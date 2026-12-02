@@ -1,3 +1,15 @@
+## Bridge 2.20.3 / Android 1.6.2 — de to Android-feilene og abort-ekkoet
+
+- **Android «prosjekt først»:** NYLIG-radene var tomme fordi de to første elementene i den late
+  listen ble målt til null høyde. Et bevisst 2 dp-element først i listen gjør at radene tegnes.
+- **Android-skuffen:** var 360 dp bred og lot chat-skjermens «+» lyse gjennom i kanten. Skuffen dekker
+  nå 94 % av bredden og bakgrunnen dempes kraftigere.
+- **Bridge — abort-ekko:** når en tur avbrytes (Stopp, løkkevakt, fastlåst tur, modellbytte), svarer
+  OMP med en avslutningsramme. Kom neste melding umiddelbart, kunne ekkoet lande i den nye turen og
+  avslutte den som «agent_end» uten svar. Bridgen husker nå aborten og ignorerer ekkoet til den nye
+  turen har produsert noe.
+- Tester: turn-suiten **96/96** (to kjøringer på rad, ny sjekk «ny melding godtas etter tekstløkke»),
+  hele den deterministiske suiten grønn.
 ## Bridge 2.19.5 / Desktop 0.16.4 / Android 1.5.6 (ikke publisert) — tekstløkkevakten drepte lange, gyldige svar
 
 Etter at verktøyløkkevakten ble rettet i 2.19.3 fortsatte noen turer å stoppe med «Interrupted by user».
