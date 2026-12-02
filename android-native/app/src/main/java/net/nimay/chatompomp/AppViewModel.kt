@@ -522,6 +522,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Rename/remove by folder path, which is what the drawer rows know. */
+    fun renameProjectByPath(path: String, name: String) {
+        if (path.isBlank() || name.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                bridge.post("/api/projects/rename", JSONObject().apply { put("path", path); put("name", name.trim()) })
+                loadRegistry()
+                loadProjects()
+            }.onFailure { error = it.message ?: "Kunne ikke endre navnet på prosjektet." }
+        }
+    }
+
+    fun removeProjectByPath(path: String) {
+        if (path.isBlank()) return
+        viewModelScope.launch {
+            // Files on the PC are never touched; the project leaves the list only.
+            runCatching { bridge.delete("/api/projects", mapOf("path" to path, "physical" to "0")) }
+                .onFailure { error = it.message ?: "Kunne ikke fjerne prosjektet." }
+            loadRegistry()
+            loadProjects()
+            refresh()
+        }
+    }
     fun setProjectHidden(id: String, hidden: Boolean) {
         if (id.isBlank()) return
         viewModelScope.launch {

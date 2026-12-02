@@ -1,5 +1,7 @@
 package net.nimay.chatompomp.desktop
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
@@ -663,6 +665,18 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
     val hoverSource = rowHover()
     val hovered by hoverSource.collectIsHoveredAsState()
     val active = project.path == vm.activeCwd
+    var renaming by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    if (renaming) RenameProjectDialog(vm = vm, path = project.path, current = project.name) { renaming = false }
+    if (removing) RemoveProjectDialog(vm = vm, path = project.path, name = project.name) { removing = false }
+    val renameLabel = t("Endre navn", "Rename")
+    val removeLabel = t("Fjern fra listen", "Remove from list")
+    ContextMenuArea(items = {
+        listOf(
+            ContextMenuItem(renameLabel) { renaming = true },
+            ContextMenuItem(removeLabel) { removing = true },
+        )
+    }) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(7.dp))
@@ -685,6 +699,7 @@ private fun ProjectRow(vm: ChatViewModel, project: ProjectInfo) {
             Text(project.sessionCount.toString(), color = theme.muted, fontSize = 11.sp)
         }
     }
+    }
 }
 
 /**
@@ -705,6 +720,27 @@ internal fun SessionRow(
     val hovered by hoverSource.collectIsHoveredAsState()
     val unread = vm.isUnread(session)
     val accent = projectAccent(session.projectName)
+    var renaming by remember { mutableStateOf(false) }
+    var archiving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    if (renaming) RenameDialog(vm, session) { renaming = false }
+    if (archiving) ArchiveDialog(vm, session) { archiving = false }
+    if (deleting) DeleteChatDialog(vm, session) { deleting = false }
+    // Labels are composed here, the menu items themselves are plain callbacks.
+    val pinLabel = if (session.file in vm.pinned) t("Løsne", "Unpin") else t("Fest", "Pin")
+    val renameLabel = t("Endre navn", "Rename")
+    val seenLabel = t("Merk som lest", "Mark as read")
+    val archiveLabel = t("Arkiver", "Archive")
+    val deleteLabel = t("Slett", "Delete")
+    ContextMenuArea(items = {
+        listOf(
+            ContextMenuItem(pinLabel) { vm.togglePin(session.file) },
+            ContextMenuItem(renameLabel) { renaming = true },
+            ContextMenuItem(seenLabel) { vm.markSeen(session.file, session.messageCount) },
+            ContextMenuItem(archiveLabel) { archiving = true },
+            ContextMenuItem(deleteLabel) { deleting = true },
+        )
+    }) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -753,6 +789,7 @@ internal fun SessionRow(
             Spacer(Modifier.width(8.dp))
             Text(relativeShort(session.updatedAt), color = theme.muted.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
         }
+    }
     }
 }
 

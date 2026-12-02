@@ -1,5 +1,7 @@
 package net.nimay.chatompomp.desktop
 
+import androidx.compose.foundation.ContextMenuArea
+import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -387,7 +389,9 @@ internal fun SidebarProjectFirst(
                 val accent = projectAccent(name)
                 Column(Modifier.fillMaxWidth()) {
                     ProjectLine(
+                        vm = vm,
                         theme = theme,
+                        path = vm.projects.firstOrNull { it.name == name }?.path ?: name,
                         name = name,
                         accent = accent,
                         unread = unread,
@@ -428,7 +432,9 @@ internal fun SidebarProjectFirst(
 
 @Composable
 private fun ProjectLine(
+    vm: ChatViewModel,
     theme: ThemeSpec,
+    path: String,
     name: String,
     accent: Color,
     unread: Int,
@@ -438,6 +444,18 @@ private fun ProjectLine(
 ) {
     val source = rowHover()
     val hovered by source.collectIsHoveredAsState()
+    var renaming by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    if (renaming) RenameProjectDialog(vm = vm, path = path, current = name) { renaming = false }
+    if (removing) RemoveProjectDialog(vm = vm, path = path, name = name) { removing = false }
+    val renameLabel = t("Endre navn", "Rename")
+    val removeLabel = t("Fjern fra listen", "Remove from list")
+    ContextMenuArea(items = {
+        listOf(
+            ContextMenuItem(renameLabel) { renaming = true },
+            ContextMenuItem(removeLabel) { removing = true },
+        )
+    }) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -464,20 +482,18 @@ private fun ProjectLine(
             modifier = Modifier.weight(1f),
         )
         if (unread > 0) {
-            Box(Modifier.size(16.dp).clip(CircleShape).background(theme.brand), contentAlignment = Alignment.Center) {
-                Text(unread.toString(), color = theme.onBrand, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.width(6.dp))
-        } else if (count > 0) {
-            Text("$count", color = theme.muted.copy(alpha = 0.7f), fontSize = 11.sp)
+            Box(Modifier.size(6.dp).clip(CircleShape).background(theme.brand))
             Spacer(Modifier.width(6.dp))
         }
+        Text("$count", color = theme.muted.copy(alpha = 0.75f), fontSize = 11.5.sp)
+        Spacer(Modifier.width(8.dp))
         Icon(
             if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight,
             contentDescription = null,
             tint = theme.muted.copy(alpha = 0.6f),
             modifier = Modifier.size(14.dp),
         )
+    }
     }
 }
 

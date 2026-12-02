@@ -539,13 +539,17 @@ private fun DrawerContent(
 ) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<SessionInfo?>(null) }
+    var renameProjectTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var removeProjectTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteTarget by remember { mutableStateOf<SessionInfo?>(null) }
     val closeDrawer: () -> Unit = { scope.launch { drawerState.close() } }
 
     when (vm.drawerLayout) {
         SidebarLayout.KLASSISK -> DrawerClassic(vm, drawerState, scope, onOpenScreen, onNewChat, onPcs)
         SidebarLayout.LISTE -> DrawerList(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
-        SidebarLayout.PROSJEKT -> DrawerProjectFirst(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
+        SidebarLayout.PROSJEKT -> DrawerProjectFirst(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it },
+            onRenameProject = { path, name -> renameProjectTarget = path to name },
+            onRemoveProject = { path, name -> removeProjectTarget = path to name })
         SidebarLayout.ARBEIDSBENK -> DrawerWorkbench(vm, closeDrawer, onNewChat, onPcs, onOpenScreen, menuFor, { menuFor = it }, { renameTarget = it }, { deleteTarget = it })
     }
 
@@ -561,6 +565,50 @@ private fun DrawerContent(
                 }
             },
             dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+    renameProjectTarget?.let { (path, current) ->
+        var projectName by remember(path) { mutableStateOf(current) }
+        AlertDialog(
+            onDismissRequest = { renameProjectTarget = null },
+            title = { Text(t("Endre navnet på prosjektet", "Rename the project")) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = projectName,
+                        onValueChange = { projectName = it },
+                        label = { Text(t("Navn", "Name")) },
+                        singleLine = true,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(t("Mappen på PC-en beholder navnet sitt.", "The folder on the PC keeps its name."), fontSize = 11.5.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.renameProjectByPath(path, projectName.trim()); renameProjectTarget = null },
+                    enabled = projectName.isNotBlank(),
+                ) { Text(t("Lagre", "Save")) }
+            },
+            dismissButton = { TextButton(onClick = { renameProjectTarget = null }) { Text(t("Avbryt", "Cancel")) } },
+        )
+    }
+    removeProjectTarget?.let { (path, name) ->
+        AlertDialog(
+            onDismissRequest = { removeProjectTarget = null },
+            title = { Text(t("Fjerne prosjektet?", "Remove the project?")) },
+            text = {
+                Text(
+                    t(
+                        "«$name» forsvinner fra listen i appen. Mappen og filene på PC-en blir ikke rørt.",
+                        "\"$name\" disappears from the list. The folder and files on the PC are left alone.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { vm.removeProjectByPath(path); removeProjectTarget = null }) { Text(t("Fjern", "Remove")) }
+            },
+            dismissButton = { TextButton(onClick = { removeProjectTarget = null }) { Text(t("Avbryt", "Cancel")) } },
         )
     }
     deleteTarget?.let { target ->

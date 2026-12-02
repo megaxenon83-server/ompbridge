@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import org.json.JSONObject
 
@@ -811,4 +812,82 @@ private fun LayoutMiniature(layout: SidebarLayout, theme: ThemeSpec) {
             }
         }
     }
+}
+
+/** Deleting a chat moves it to the PC's trash folder; say so before doing it. */
+@Composable
+fun DeleteChatDialog(vm: ChatViewModel, session: SessionInfo, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(t("Slette samtalen?", "Delete this chat?")) },
+        text = {
+            Text(
+                t(
+                    "«${session.title}» flyttes til papirkurven på PC-en.",
+                    "\"${session.title}\" is moved to the PC's trash folder.",
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.deleteSession(session.file); onClose() }) { Text(t("Slett", "Delete")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(t("Avbryt", "Cancel")) } },
+    )
+}
+
+/** Renaming a project only changes the label in the app, never the folder name. */
+@Composable
+fun RenameProjectDialog(vm: ChatViewModel, path: String, current: String, onClose: () -> Unit) {
+    var name by remember(current) { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(t("Endre navnet på prosjektet", "Rename the project")) },
+        text = {
+            Column {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(t("Navn", "Name")) },
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    t("Mappen på PC-en beholder navnet sitt.", "The folder on the PC keeps its name."),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.5.sp,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { vm.renameProject(path, name.trim()); onClose() },
+                enabled = name.isNotBlank(),
+            ) { Text(t("Lagre", "Save")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(t("Avbryt", "Cancel")) } },
+    )
+}
+
+/** Removing a project from the app must never delete the files. */
+@Composable
+fun RemoveProjectDialog(vm: ChatViewModel, path: String, name: String, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(t("Fjerne prosjektet?", "Remove the project?")) },
+        text = {
+            Text(
+                t(
+                    "«$name» forsvinner fra listen i appen. Mappen og filene på PC-en blir ikke rørt.",
+                    "\"$name\" disappears from the app's list. The folder and files on the PC are left alone.",
+                ),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.removeProject(path); onClose() }) { Text(t("Fjern", "Remove")) }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text(t("Avbryt", "Cancel")) } },
+    )
 }

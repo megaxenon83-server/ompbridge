@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.20.0";
+const VERSION = "2.20.1";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -5691,9 +5691,10 @@ async function handle(req, res) {
         const body = await readBody(req);
         const id = String(body.id || "");
         const name = String(body.name || "").trim();
-        if (!id || !name) return json(res, 400, { error: "Mangler id eller name" });
+        const pathHint = typeof body.path === "string" && path.isAbsolute(body.path) ? existingDir(body.path) : "";
+        if ((!id && !pathHint) || !name) return json(res, 400, { error: "Mangler id eller name" });
         const list = loadProjects();
-        const proj = list.find((p) => p.id === id);
+        const proj = id ? list.find((p) => p.id === id) : list.find((p) => samePath(p.path, pathHint));
         if (!proj) return json(res, 404, { error: "Fant ikke prosjektet" });
         proj.name = name;
         saveProjects(list);
@@ -5714,10 +5715,11 @@ async function handle(req, res) {
       case "DELETE /api/projects": {
         const url2 = new URL(req.url, "http://localhost");
         const id = url2.searchParams.get("id") || "";
+        const pathHint = existingDir(url2.searchParams.get("path") || "");
         const physical = url2.searchParams.get("physical") === "1";
-        if (!id) return json(res, 400, { error: "Mangler id" });
+        if (!id && !pathHint) return json(res, 400, { error: "Mangler id" });
         const list = loadProjects();
-        const idx = list.findIndex((p) => p.id === id);
+        const idx = id ? list.findIndex((p) => p.id === id) : list.findIndex((p) => samePath(p.path, pathHint));
         if (idx === -1) return json(res, 404, { error: "Fant ikke prosjektet" });
         const proj = list[idx];
         if (physical && proj.path && proj.path.startsWith(HOME)) {

@@ -3,6 +3,7 @@ package net.nimay.chatompomp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -273,6 +276,7 @@ internal fun DrawerList(
 
 /** 2. The project is the entry point and unfolds with its chats. */
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun DrawerProjectFirst(
     vm: AppViewModel,
     cbClose: () -> Unit,
@@ -283,6 +287,8 @@ internal fun DrawerProjectFirst(
     onMenu: (String?) -> Unit,
     onRename: (SessionInfo) -> Unit,
     onDelete: (SessionInfo) -> Unit,
+    onRenameProject: (String, String) -> Unit = { _, _ -> },
+    onRemoveProject: (String, String) -> Unit = { _, _ -> },
 ) {
     val cb = DrawerCallbacks(cbClose, onNewChat, onPcs, onOpenScreen)
     var query by remember { mutableStateOf("") }
@@ -317,7 +323,11 @@ internal fun DrawerProjectFirst(
         ) {
             if (recent.isNotEmpty() && query.isBlank()) {
                 items(recent, key = { "r-${it.file}" }) { session ->
-                    SessionRow(vm, session, false, menuFor, onMenu, onRename, onDelete, cbClose)
+                    // Same wrapping as the project tree rows; a bare row inside a lazy
+                    // item measured to nothing on some devices.
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        SessionRow(vm, session, true, menuFor, onMenu, onRename, onDelete, cbClose)
+                    }
                 }
             }
             item(key = "projects-head") {
@@ -339,12 +349,18 @@ internal fun DrawerProjectFirst(
                 val unread = list.count { vm.isUnread(it) }
                 val open = expanded == name
                 val accent = projectAccent(name)
+                var projectMenu by remember(name) { mutableStateOf(false) }
+                val path = vm.projects.firstOrNull { it.name == name }?.path ?: name
                 Column(Modifier.fillMaxWidth()) {
+                    Box {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (open) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else Color.Transparent)
-                            .clickable { expanded = if (open) "" else name }
+                            .combinedClickable(
+                                onClick = { expanded = if (open) "" else name },
+                                onLongClick = { projectMenu = true },
+                            )
                             .padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -359,14 +375,23 @@ internal fun DrawerProjectFirst(
                             modifier = Modifier.weight(1f),
                         )
                         if (unread > 0) {
-                            Box(Modifier.size(17.dp).clip(CircleShape).background(vm.theme.brand), contentAlignment = Alignment.Center) {
-                                Text(unread.toString(), color = vm.theme.onBrand, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-                            }
-                        } else if (list.isNotEmpty()) {
-                            Text("${list.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), fontSize = 11.sp)
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(vm.theme.brand))
+                            Spacer(Modifier.width(6.dp))
                         }
+                        Text("${list.size}", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f), fontSize = 11.5.sp)
                         Spacer(Modifier.width(6.dp))
                         Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(15.dp))
+                    }
+                    DropdownMenu(expanded = projectMenu, onDismissRequest = { projectMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(t("Endre navn", "Rename")) },
+                            onClick = { projectMenu = false; onRenameProject(path, name) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(t("Fjern fra listen", "Remove from list")) },
+                            onClick = { projectMenu = false; onRemoveProject(path, name) },
+                        )
+                    }
                     }
                     if (open) {
                         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 10.dp)) {

@@ -1227,6 +1227,41 @@ class ChatViewModel {
 
     // ---------------------------------------------------------------- chats
 
+    /** Moves a chat to the PC's trash folder (the bridge keeps a copy). */
+    fun deleteSession(file: String) {
+        if (file.isBlank()) return
+        scope.launch {
+            runCatching { bridge.delete("/api/session", mapOf("file" to file)) }
+                .onFailure { error = it.message ?: "Kunne ikke slette samtalen." }
+            if (file == activeFile) {
+                activeFile = ""
+                activeTitle = ""
+                messages = emptyList()
+            }
+            refresh()
+        }
+    }
+
+    /** Renames a project in the registry; the folder on disk keeps its name. */
+    fun renameProject(path: String, name: String) {
+        if (path.isBlank() || name.isBlank()) return
+        scope.launch {
+            runCatching {
+                bridge.post("/api/projects/rename", JSONObject().apply { put("path", path); put("name", name.trim()) })
+                loadProjects()
+            }.onFailure { error = it.message ?:"Kunne ikke endre navnet på prosjektet." }
+        }
+    }
+
+    /** Removes a project from the app's list. Never touches the files on disk. */
+    fun removeProject(path: String) {
+        if (path.isBlank()) return
+        scope.launch {
+            runCatching { bridge.delete("/api/projects", mapOf("path" to path, "physical" to "0")) }
+                .onFailure { error = it.message ?: "Kunne ikke fjerne prosjektet." }
+            loadProjects()
+        }
+    }
     fun renameSession(file: String, name: String, cwd: String) {
         if (file.isBlank() || name.isBlank()) return
         scope.launch {
