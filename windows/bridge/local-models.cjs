@@ -122,8 +122,15 @@ function startGpuWatchdog(log = () => {}) {
 }
 
 function readResident() {
-  try { return JSON.parse(fs.readFileSync(residenceFile, 'utf8')).model || null; }
-  catch { return undefined; }
+  try {
+    const model = JSON.parse(fs.readFileSync(residenceFile, 'utf8')).model || null;
+    // Records saved from the model registry carry baseUrl only; the metrics poller and the
+    // cancel/status helpers need the server origin. Derive it instead of staying silent.
+    if (model && !model.origin && model.baseUrl) {
+      try { model.origin = new URL(model.baseUrl).origin; } catch {}
+    }
+    return model;
+  } catch { return undefined; }
 }
 
 function saveResident(model) {

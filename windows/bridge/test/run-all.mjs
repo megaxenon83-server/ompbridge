@@ -19,6 +19,7 @@ const withE2e = process.argv.includes("--e2e");
 const suites = [
   ["hardware.test.mjs", "Maskinvareklassifisering (NVIDIA/AMD/Intel/CPU)"],
   ["loop-guard.test.mjs", "Løkkevakt (enhet)"],
+  ["local-models.test.mjs", "Resident modell (origin for telemetri)"],
   ["api.test.mjs", "HTTP-flate (auth, health, pairing)"],
   ["tls.test.mjs", "TLS og sertifikat-pinning"],
   ["omp-install.test.mjs", "Guidet OMP-installasjon"],

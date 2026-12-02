@@ -176,6 +176,19 @@ b7d829384310f9f3c0d4b8f380eca9cf6e75840fc6444975cef777aa55dd828a  OMP-Desktop-Se
 - **Modell per samtale:** `/api/session/messages` rapporterer samtalens lagrede modell (`model`), appene sammenligner med kjørende modell og bytter ved åpning (`restoreSessionModel()` i begge klienter, aldri mens `busy`). Verifisert på emulator: `voff`-samtalen hentet tilbake `llama.cpp/inkling-2-mini-polystrata` mens PC-en kjørte `deepseek/deepseek-flash`, og kontekstmåleren viste 262K (Inklings vindu) i stedet for 1M.
 - **Gjenstår:** Desktop er bygget/installert (0.16.2) men ikke klikket gjennom; «OMP jobber fortsatt»-dialogen viser en generisk tekst også når det er et modellbytte som pågår.
 
+## 2.19.4 / 0.16.3 / 1.5.5 — WoL-vakt, modellbytte-dialog og Desktop-verifisering
+
+- **WoL:** `POST /api/wol/config` avviser egen MAC («Det er denne PC-ens egen nettverksadresse»), og
+  `/api/wol/pairing` returnerer `pointsAtSelf` + advarsel. Funnet live: konfigurert MAC var denne
+  PC-ens egen NIC, så vekkesignalet kunne aldri starte en annen maskin.
+- **Modellbytte-dialog:** begge klienter viser «Bytter modell» uten Stopp-knapp når 409-meldingen
+  gjelder et modellbytte, og «OMP jobber fortsatt» med Stopp ellers.
+- **Desktop verifisert:** Innstillinger → Layout og Innstillinger → Drift og feilsøking er klikket
+  gjennom på fri PC (skjermbilder i `projectompt/design/desktop-drift-0163.png`). Drift viste Bridge
+  2.19.4, 8 av 9 doctor-sjekker grønne og én foreldreløs OMP-agent.
+- **Gjenstår:** maskinvaredifferensiering på fysisk AMD/Intel/CPU-maskin (B580-maskinen er ikke
+  tilgjengelig ennå: Wake-on-LAN-oppsettet peker på denne PC-ens egen MAC).
+
 ## Arkitektur (fakta, verifisert)
 
 | Lag | Detalj |

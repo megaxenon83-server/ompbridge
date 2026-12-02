@@ -1,3 +1,16 @@
+## Bridge 2.19.4 / Desktop 0.16.2 / Android 1.5.4 — tok/s tilbake for lokale servere
+
+- Telemetripollingen som gir appene tok/s krevde `origin` på den residente modellen, men
+  oppføringen skrives fra modellregisteret med bare `baseUrl`. Polleren returnerte stille, så
+  fasen og kontekstbruken kom fram, men aldri tok/s. `readResident()` utleder nå origin fra
+  `baseUrl`.
+- Polleren krevde i tillegg at resident modell-id var lik samtidens modell. Med flere installerte
+  modeller og bytte på forespørsel henger den oppføringen etter; nå brukes origoen til modellen
+  turen faktisk bruker.
+- Verifisert på PolyStrata med tre modeller (Caveling 2 Mini, Inkling 2 Mini AntiLoop, Inkling 2
+  Mini): `turn_status.tokPerSec` 109–140 og `model_metrics.live.tok_s` 132–139 under generering.
+- Ny enhetstest: `windows/bridge/test/local-models.test.mjs`.
+
 ## Bridge 2.19.3 / Desktop 0.16.2 / Android 1.5.4 (ikke publisert) — løkkevakt, OMP-nøkler og modell per samtale
 
 Tre rotårsaker rettet, alle med tester.

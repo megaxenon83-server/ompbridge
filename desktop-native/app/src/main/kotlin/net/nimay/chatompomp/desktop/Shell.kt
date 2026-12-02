@@ -155,13 +155,21 @@ fun CodexShell(
     if (showLayout) LayoutDialog(vm) { showLayout = false }
     if (showDiagnostics) DiagnosticsDialog(vm) { showDiagnostics = false }
     if (vm.turnBusyNotice.isNotBlank()) {
+        val switchingModel = vm.turnBusyNotice.contains("modellbytt", ignoreCase = true)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.dismissTurnBusyNotice() },
-            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            title = {
+                Text(
+                    if (switchingModel) t("Bytter modell", "Switching model")
+                    else t("OMP jobber fortsatt", "OMP is still working"),
+                )
+            },
             text = { Text(vm.turnBusyNotice) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
-                    Text(t("Stopp", "Stop"))
+                if (!switchingModel) {
+                    androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
+                        Text(t("Stopp", "Stop"))
+                    }
                 }
             },
             dismissButton = {

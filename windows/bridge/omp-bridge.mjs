@@ -36,7 +36,7 @@ import machineResources from "./machine-resources.cjs";
 import modelCatalogue from "./model-catalogue.cjs";
 import providerCatalog from "./provider-catalog.cjs";
 /* OMP Desktop turn changes */
-const VERSION = "2.19.3";
+const VERSION = "2.19.4";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const turnChanges = turnModule.createTurnChanges(path.join(HERE, "turn-changes"));
 
@@ -2814,9 +2814,17 @@ class OmpRuntime {
     this.stopModelMetrics();
     if (process.env.OMPCHAT_BRIDGE_METRICS === "0") return;
     const resident = localModels.readResident();
-    if (!resident?.origin || !resident.id) return;
     const model = this.state?.model;
-    if (model?.id && model.id !== resident.id) return;
+    // The resident record can lag a switch-on-request: prefer the origin of the model this
+    // turn actually uses, so tok/s keeps flowing for every installed model.
+    let target = resident?.origin && resident.id ? resident : null;
+    if (model?.id && model.baseUrl) {
+      try {
+        const origin = new URL(model.baseUrl).origin;
+        if (!target || target.id !== model.id) target = { id: model.id, origin };
+      } catch {}
+    }
+    if (!target?.origin || !target.id) return;
     let last = "";
     const poll = async () => {
       try {
@@ -2824,8 +2832,8 @@ class OmpRuntime {
         // concurrently running conversation cannot inherit another model's
         // numbers.
         const current = this.state?.model;
-        if (current?.id && current.id !== resident.id) return;
-        const response = await fetch(resident.origin + "/metrics", { signal: AbortSignal.timeout(2500) });
+        if (current?.id && current.id !== target.id) return;
+        const response = await fetch(target.origin + "/metrics", { signal: AbortSignal.timeout(2500) });
         if (!response.ok) return;
         const data = await response.json();
         const live = data?.live || {};
@@ -2835,7 +2843,7 @@ class OmpRuntime {
           type: "model_metrics",
           cwd: this.cwd,
           sessionFile: this.sessionFile,
-          engine: resident.mode || resident.engine || "llama.cpp",
+          engine: target.mode || target.engine || "llama.cpp",
           live: {
             state: live.state ?? null,
             phase: live.phase ?? null,
@@ -5810,6 +5818,15 @@ async function handle(req, res) {
             typeof mac !== "string" || !/^(?:[\da-f]{2}:){5}[\da-f]{2}$/i.test(mac) || typeof allowShutdown !== "boolean") {
           return json(res, 400, { error: "Ugyldig Wake-on-LAN oppsett." });
         }
+        const own = Object.values(os.networkInterfaces())
+          .flat()
+          .filter((entry) => entry && entry.mac && entry.mac !== "00:00:00:00:00:00")
+          .map((entry) => entry.mac.toLowerCase());
+        if (own.includes(mac.toLowerCase())) {
+          return json(res, 400, {
+            error: "Det er denne PC-ens egen nettverksadresse. Wake-on-LAN skal peke på den andre maskinen.",
+          });
+        }
         const previous = CONFIG.wol;
         CONFIG.wol = { relayUrl, relayToken, mac, allowShutdown };
         try {
@@ -5840,7 +5857,14 @@ async function handle(req, res) {
         const validRelay = relay && !relay.username && !relay.password &&
           (relay.protocol === "https:" || (relay.protocol === "http:" &&
           /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)[\d.]+$/.test(relay.hostname)));
+        const ownMacs = Object.values(os.networkInterfaces())
+          .flat()
+          .filter((entry) => entry && entry.mac && entry.mac !== "00:00:00:00:00:00")
+          .map((entry) => entry.mac.toLowerCase());
+        const pointsAtSelf = !!mac && ownMacs.includes(mac.toLowerCase());
         return json(res, 200, {
+          pointsAtSelf,
+          ...(pointsAtSelf ? { warning: "Wake-on-LAN peker på denne PC-en selv." } : {}),
           mac: /^(?:[\da-f]{2}:){5}[\da-f]{2}$/i.test(mac) ? mac : "",
           ...(validRelay && /^[A-Za-z0-9_-]{32,128}$/.test(relayToken) ? { relayUrl: relay.origin, relayToken } : {}),
           allowShutdown: CONFIG.wol.allowShutdown === true,

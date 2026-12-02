@@ -308,13 +308,21 @@ private fun ChatScreen(vm: ChatViewModel) {
 
     vm.approval?.let { request -> ApprovalDialog(vm, request) }
     if (vm.turnBusyNotice.isNotBlank()) {
+        val switchingModel = vm.turnBusyNotice.contains("modellbytt", ignoreCase = true)
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { vm.dismissTurnBusyNotice() },
-            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            title = {
+                Text(
+                    if (switchingModel) t("Bytter modell", "Switching model")
+                    else t("OMP jobber fortsatt", "OMP is still working"),
+                )
+            },
             text = { Text(vm.turnBusyNotice) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
-                    Text(t("Stopp", "Stop"))
+                if (!switchingModel) {
+                    androidx.compose.material3.TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) {
+                        Text(t("Stopp", "Stop"))
+                    }
                 }
             },
             dismissButton = {
@@ -1035,7 +1043,7 @@ private fun Composer(vm: ChatViewModel, onOpenModels: () -> Unit, onOpenSettings
 
 // ------------------------------------------------------------------ helpers
 
-private const val APP_VERSION = "0.16.2"
+private const val APP_VERSION = "0.16.3"
 
 fun copyToClipboard(text: String) {
     runCatching {

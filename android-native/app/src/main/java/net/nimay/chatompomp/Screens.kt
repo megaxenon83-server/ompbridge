@@ -263,12 +263,22 @@ fun MainApp(vm: AppViewModel) {
     }
 
     if (vm.turnBusyNotice.isNotBlank()) {
+        // A model switch is not a running answer: say so, and do not offer Stopp
+        // for something the user cannot stop from here.
+        val switchingModel = vm.turnBusyNotice.contains("modellbytt", ignoreCase = true)
         AlertDialog(
             onDismissRequest = { vm.dismissTurnBusyNotice() },
-            title = { Text(t("OMP jobber fortsatt", "OMP is still working")) },
+            title = {
+                Text(
+                    if (switchingModel) t("Bytter modell", "Switching model")
+                    else t("OMP jobber fortsatt", "OMP is still working"),
+                )
+            },
             text = { Text(vm.turnBusyNotice) },
             confirmButton = {
-                TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) { Text(t("Stopp", "Stop")) }
+                if (!switchingModel) {
+                    TextButton(onClick = { vm.stop(); vm.dismissTurnBusyNotice() }) { Text(t("Stopp", "Stop")) }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { vm.dismissTurnBusyNotice() }) { Text(t("Lukk", "Close")) }
